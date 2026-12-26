@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Cortex
+GenericName=Discord Client
+Comment=Text and voice chat for gamers.
+Exec=cortex --url -- %u
+Icon=cortex
+Terminal=false
+Categories=Network;InstantMessaging;Chat;
+Keywords=discord;chat;voice;
+MimeType=x-scheme-handler/discord;
+StartupWMClass=cortex
+StartupNotify=true

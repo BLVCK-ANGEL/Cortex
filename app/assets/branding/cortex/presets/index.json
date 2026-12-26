@@ -1,0 +1,118 @@
+[
+  {
+    "key": "01_classic_gradient",
+    "name": "Classic Gradient"
+  },
+  {
+    "key": "02_monochrome",
+    "name": "Monochrome"
+  },
+  {
+    "key": "03_radial_burst",
+    "name": "Radial Burst"
+  },
+  {
+    "key": "06_holographic",
+    "name": "Holographic"
+  },
+  {
+    "key": "13_pastel_abstract",
+    "name": "Pastel Abstract"
+  },
+  {
+    "key": "14_neon_gaming",
+    "name": "Neon Gaming"
+  },
+  {
+    "key": "15_emerald_circuit",
+    "name": "Emerald Circuit"
+  },
+  {
+    "key": "16_psychedelic_waves",
+    "name": "Psychedelic Waves"
+  },
+  {
+    "key": "19_glossy_blue",
+    "name": "Glossy Blue"
+  },
+  {
+    "key": "20_blue_constellations",
+    "name": "Blue Constellations"
+  },
+  {
+    "key": "23_retro_rainbow_light",
+    "name": "Retro Rainbow Light"
+  },
+  {
+    "key": "24_tropical_sunset",
+    "name": "Tropical Sunset"
+  },
+  {
+    "key": "25_frosted_ice",
+    "name": "Frosted Ice"
+  },
+  {
+    "key": "26_red_carbon_fiber",
+    "name": "Red Carbon Fiber"
+  },
+  {
+    "key": "27_orange_sherbet",
+    "name": "Orange Sherbet"
+  },
+  {
+    "key": "31_indigo_ocean_waves",
+    "name": "Indigo Ocean Waves"
+  },
+  {
+    "key": "32_yellow_comic",
+    "name": "Yellow Comic"
+  },
+  {
+    "key": "33_brushed_gold",
+    "name": "Brushed Gold"
+  },
+  {
+    "key": "34_liquid_chrome",
+    "name": "Liquid Chrome"
+  },
+  {
+    "key": "37_pixel_arcade",
+    "name": "Pixel Arcade"
+  },
+  {
+    "key": "38_glitch_scanlines",
+    "name": "Glitch Scanlines"
+  },
+  {
+    "key": "39_kraft_sketch",
+    "name": "Kraft Sketch"
+  },
+  {
+    "key": "40_mint_candy",
+    "name": "Mint Candy"
+  },
+  {
+    "key": "41_watercolor_ocean",
+    "name": "Watercolor Ocean"
+  },
+  {
+    "key": "42_neon_graffiti",
+    "name": "Neon Graffiti"
+  },
+  {
+    "key": "43_crescent_moon",
+    "name": "Crescent Moon"
+  },
+  {
+    "key": "44_autumn_maple",
+    "name": "Autumn Maple"
+  },
+  {
+    "key": "47_racing_checkerboard",
+    "name": "Racing Checkerboard"
+  },
+  {
+    "key": "48_metallic_oil_slick",
+    "name": "Metallic Oil Slick"
+  }
+]

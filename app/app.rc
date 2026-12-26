@@ -1,0 +1,2 @@
+1 ICON "cortex.ico"
+#include "version.rc"
