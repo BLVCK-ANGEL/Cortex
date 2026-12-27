@@ -1641,7 +1641,7 @@ dependencies = [
 
 [[package]]
 name = "cortex"
-version = "0.7.0-cortex.2"
+version = "0.7.1-cortex.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
