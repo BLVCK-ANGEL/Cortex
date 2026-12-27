@@ -266,6 +266,21 @@ fn current_cached() -> Arc<CachedPlugins> {
 fn sync_globals(state: &State) {
     let active = !bypassed();
     dc_intl::set_round_down(active && state.is_on("DontRoundMyTimestamps"));
+    dc_voice::prefs().set_extended_input_gain(active && state.is_on("BetterMicrophone"));
+    use dc_http::chromium::DohProvider;
+    let dns = if active && state.is_on("CustomDNS") {
+        match state.value("CustomDNS", "provider").as_str() {
+            Some("google") => Some(DohProvider::Google),
+            Some("custom") => state
+                .value("CustomDNS", "customDohUrl")
+                .as_str()
+                .and_then(DohProvider::custom),
+            _ => Some(DohProvider::Cloudflare),
+        }
+    } else {
+        None
+    };
+    dc_http::chromium::set_doh_provider(dns);
 }
 
 /// The reference mode of the plugins-off check (`cargo xtask plugins-off`): with `CORTEX_PLUGINS_BYPASS=1` a
@@ -275,9 +290,8 @@ pub(crate) fn bypassed() -> bool {
     #[cfg(feature = "capture")]
     {
         static BYPASS: OnceLock<bool> = OnceLock::new();
-        *BYPASS.get_or_init(|| {
-            std::env::var("CORTEX_PLUGINS_BYPASS").is_ok_and(|value| value == "1")
-        })
+        *BYPASS
+            .get_or_init(|| std::env::var("CORTEX_PLUGINS_BYPASS").is_ok_and(|value| value == "1"))
     }
     #[cfg(not(feature = "capture"))]
     false
@@ -519,12 +533,18 @@ mod tests {
         state.set_enabled("ClearURLs", true);
         let cached = CachedPlugins::from_state(1, state.clone());
         assert_eq!(cached.enabled.get("ClearURLs").copied(), Some(true));
-        assert_eq!(cached.enabled.get("MessageClickActions").copied(), Some(true));
+        assert_eq!(
+            cached.enabled.get("MessageClickActions").copied(),
+            Some(true)
+        );
         assert_eq!(cached.enabled.get("Unindent").copied(), Some(false));
 
         state.master = false;
         let disabled = CachedPlugins::from_state(2, state);
         assert_eq!(disabled.enabled.get("ClearURLs").copied(), Some(false));
-        assert_eq!(disabled.enabled.get("MessageClickActions").copied(), Some(false));
+        assert_eq!(
+            disabled.enabled.get("MessageClickActions").copied(),
+            Some(false)
+        );
     }
 }

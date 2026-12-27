@@ -230,6 +230,7 @@ const STATS_LABELS: &[(&str, &str)] = &[
     ("passthroughCount", "Passthrough"),
     ("pauseCount", "Pause Count"),
     ("ping", "Ping"),
+    ("voiceRelayAddress", "Voice Relay Address"),
     ("pipewireFrames", "Pipewire Frames"),
     ("pliCount", "PLI"),
     ("powerEfficientDecoder", "Power Efficient Decoder"),
@@ -1010,7 +1011,7 @@ pub(crate) fn visible_transport_keys(
         if is_ignored_key(k) || k == "receiverReports" {
             continue;
         }
-        if k == "localAddress" && hide_personal_information {
+        if matches!(k.as_str(), "localAddress" | "voiceRelayAddress") && hide_personal_information {
             continue;
         }
         entries.push((k.as_str(), v.clone()));
@@ -1285,6 +1286,14 @@ fn transport_debug_from_stats(
         stats.insert("ping".to_owned(), StatValue::Series(pings.to_vec()));
     } else if let Some(ms) = t.ping_ms {
         stats.insert("ping".to_owned(), StatValue::Float(ms as f64));
+    }
+    if crate::plugin_on!("VoiceServerInfo")
+        && let Some(address) = &t.relay_address
+    {
+        stats.insert(
+            "voiceRelayAddress".to_owned(),
+            StatValue::Text(address.clone()),
+        );
     }
     let has_transport_counters = connected
         || t.available_outgoing_bitrate > 0
@@ -2725,7 +2734,9 @@ fn render_rtp_section(
                     .rounded(px(4.))
                     .border_1()
                     .border_color(color("--border-subtle"))
-                    .bg(crate::ui::settings::client_theme::solid("--background-base-lower"))
+                    .bg(crate::ui::settings::client_theme::solid(
+                        "--background-base-lower",
+                    ))
                     .overflow_hidden()
                     .child(inner),
             )

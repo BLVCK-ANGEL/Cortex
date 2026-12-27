@@ -40,13 +40,77 @@ pub(super) fn time_of(typed: &str, now: i64) -> i64 {
         .map_or(now, |at| at.timestamp())
 }
 
-/// `formatTimestamp(time, format)`.
+fn extended_time(text: &str, now: i64) -> Option<i64> {
+    use chrono::{FixedOffset, NaiveTime, Utc};
+
+    let text = text.trim();
+    let duration = text.strip_prefix("in ").unwrap_or(text);
+    let digits = duration.bytes().take_while(u8::is_ascii_digit).count();
+    if let Ok(amount) = duration[..digits].parse::<i64>() {
+        let scale = match duration[digits..].trim().to_ascii_lowercase().as_str() {
+            "s" | "sec" | "second" | "seconds" => Some(1),
+            "m" | "min" | "minute" | "minutes" => Some(60),
+            "h" | "hr" | "hour" | "hours" => Some(3600),
+            "d" | "day" | "days" => Some(86400),
+            "w" | "week" | "weeks" => Some(604800),
+            _ => None,
+        };
+        if let Some(scale) = scale {
+            let at = now.checked_add(amount.checked_mul(scale)?)?;
+            return chrono::DateTime::<Utc>::from_timestamp(at, 0).map(|at| at.timestamp());
+        }
+    }
+    if let Ok(at) = chrono::DateTime::parse_from_rfc3339(text) {
+        return Some(at.timestamp());
+    }
+
+    let (first, second) = text.split_once(' ')?;
+    let (zone, clock) = if first.starts_with("UTC") || first.starts_with("GMT") {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    let raw_offset = zone
+        .strip_prefix("UTC")
+        .or_else(|| zone.strip_prefix("GMT"))?;
+    let seconds = if raw_offset.is_empty() {
+        0
+    } else {
+        let sign = match raw_offset.as_bytes()[0] {
+            b'+' => 1,
+            b'-' => -1,
+            _ => return None,
+        };
+        let raw = &raw_offset[1..];
+        let (hours, minutes) = raw.split_once(':').unwrap_or((raw, "0"));
+        let (hours, minutes) = (hours.parse::<i32>().ok()?, minutes.parse::<i32>().ok()?);
+        if !(0..=23).contains(&hours) || !(0..=59).contains(&minutes) {
+            return None;
+        }
+        sign * (hours * 3600 + minutes * 60)
+    };
+    let offset = FixedOffset::east_opt(seconds)?;
+    let clock = ["%H:%M", "%H%M", "%H:%M:%S"]
+        .iter()
+        .find_map(|format| NaiveTime::parse_from_str(clock.trim(), format).ok())?;
+    let local_now = chrono::DateTime::<Utc>::from_timestamp(now, 0)?.with_timezone(&offset);
+    let today = offset
+        .from_local_datetime(&local_now.date_naive().and_time(clock))
+        .single()?;
+    Some(if today.timestamp() < now {
+        today.timestamp().checked_add(86400)?
+    } else {
+        today.timestamp()
+    })
+}
+
+/// Timestamp markup.
 pub(super) fn markdown(time: i64, format: char) -> String {
     format!("<t:{time}:{format}>")
 }
 
 fn on() -> bool {
-    !crate::plugins::bypassed() && crate::plugin_on!("SendTimestamps")
+    crate::plugin_on!("SendTimestamps") || crate::plugin_on!("BetterTimeMention")
 }
 
 impl Root {
@@ -95,7 +159,12 @@ impl Root {
         let input = cx.new(|cx| {
             let mut editor = Editor::new(super::super::editor_style(), cx);
             editor.set_single_line(true);
-            editor.set_placeholder("YYYY-MM-DD HH:MM".to_owned());
+            let hint = if crate::plugin_on!("BetterTimeMention") {
+                "30m, 2 hours, UTC 18:30, or YYYY-MM-DD HH:MM"
+            } else {
+                "YYYY-MM-DD HH:MM"
+            };
+            editor.set_placeholder(hint.to_owned());
             editor
         });
         PICKER.with(|picker| *picker.borrow_mut() = Some(Picker { input, format: 'f' }));
@@ -116,7 +185,13 @@ impl Root {
         if !on() {
             return None;
         }
-        let time = time_of(input.read(cx).text(), chrono::Utc::now().timestamp());
+        let text = input.read(cx).text();
+        let now = chrono::Utc::now().timestamp();
+        let time = if crate::plugin_on!("BetterTimeMention") {
+            extended_time(text, now).unwrap_or_else(|| time_of(text, now))
+        } else {
+            time_of(text, now)
+        };
         let formatted = markdown(time, chosen);
         let grid = div()
             .flex()
@@ -247,6 +322,16 @@ impl Root {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extended_input_resolves_durations_and_offsets() {
+        assert_eq!(extended_time("in 2 hours", 0), Some(7200));
+        assert_eq!(extended_time("24m", 0), Some(1440));
+        assert_eq!(extended_time("UTC 02:45", 0), Some(9900));
+        assert_eq!(extended_time("0300 GMT+2", 0), Some(3600));
+        assert_eq!(extended_time("GMT+4:90 03:00", 0), None);
+        assert_eq!(extended_time("UTC 02:45", 10000), Some(96300));
+    }
 
     #[test]
     fn the_typed_time_or_now_makes_the_markdown() {

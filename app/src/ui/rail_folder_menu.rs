@@ -321,6 +321,50 @@ impl Root {
                     .into_any_element(),
             );
         }
+        if crate::plugin_on!("FolderNotificationSettings") {
+            for (id, label, field, value) in [
+                (
+                    "folder-alerts-all",
+                    "Folder notifications: All messages",
+                    "message_notifications",
+                    serde_json::json!(0),
+                ),
+                (
+                    "folder-alerts-mentions",
+                    "Folder notifications: Only mentions",
+                    "message_notifications",
+                    serde_json::json!(1),
+                ),
+                (
+                    "folder-alerts-none",
+                    "Folder notifications: Nothing",
+                    "message_notifications",
+                    serde_json::json!(2),
+                ),
+                (
+                    "folder-alerts-mute",
+                    "Mute all servers in folder",
+                    "muted",
+                    serde_json::json!(true),
+                ),
+                (
+                    "folder-alerts-unmute",
+                    "Unmute all servers in folder",
+                    "muted",
+                    serde_json::json!(false),
+                ),
+            ] {
+                rows.push(
+                    row(id, label, false)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.apply_folder_notification(folder, field, value.clone());
+                            this.rail_folders.menu = None;
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                );
+            }
+        }
         let frame = div()
             .id("folder-menu")
             .occlude()

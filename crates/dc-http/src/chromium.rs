@@ -10,7 +10,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
@@ -31,6 +31,41 @@ static COMPACT_TLS_FALLBACK: AtomicBool = AtomicBool::new(false);
 /// A Discord host answered over the default handshake since the network last changed.
 static DEFAULT_TLS_ANSWERED: AtomicBool = AtomicBool::new(false);
 static DOH_FALLBACK: AtomicBool = AtomicBool::new(false);
+static DOH_PROVIDER: RwLock<Option<DohProvider>> = RwLock::new(None);
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum DohProvider {
+    Cloudflare,
+    Google,
+    Custom(reqwest::Url),
+}
+
+impl DohProvider {
+    pub fn custom(input: &str) -> Option<Self> {
+        let endpoint = reqwest::Url::parse(input.trim()).ok()?;
+        if endpoint.scheme() != "https"
+            || endpoint.host().is_none()
+            || !endpoint.username().is_empty()
+            || endpoint.password().is_some()
+            || endpoint.fragment().is_some()
+        {
+            return None;
+        }
+        Some(Self::Custom(endpoint))
+    }
+}
+
+pub fn set_doh_provider(provider: Option<DohProvider>) {
+    let mut current = DOH_PROVIDER.write().unwrap_or_else(|e| e.into_inner());
+    if *current != provider {
+        *current = provider;
+        doh_cache().lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+}
+
+pub(crate) fn custom_doh_active() -> bool {
+    DOH_PROVIDER.read().unwrap_or_else(|e| e.into_inner()).is_some()
+}
 static TLS_PROFILE_FILE: OnceLock<std::path::PathBuf> = OnceLock::new();
 static DNS_ROTATION: AtomicUsize = AtomicUsize::new(0);
 
@@ -115,7 +150,15 @@ async fn resolve_discord_doh(host: &str) -> Option<Vec<SocketAddr>> {
     if !crate::plain::is_discord_host(host) {
         return None;
     }
-    let key = host.trim_end_matches('.').to_ascii_lowercase();
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    let provider = DOH_PROVIDER.read().unwrap_or_else(|e| e.into_inner()).clone();
+    let (scope, endpoints) = match &provider {
+        Some(DohProvider::Cloudflare) => ("cloudflare", &DOH_ENDPOINTS[..1]),
+        Some(DohProvider::Google) => ("google", &DOH_ENDPOINTS[1..]),
+        Some(DohProvider::Custom(endpoint)) => (endpoint.as_str(), &DOH_ENDPOINTS[..0]),
+        None => ("fallback", DOH_ENDPOINTS),
+    };
+    let key = format!("{scope}\n{host}");
     if let Some(entry) = doh_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -124,11 +167,19 @@ async fn resolve_discord_doh(host: &str) -> Option<Vec<SocketAddr>> {
     {
         return Some(entry.addrs.clone());
     }
+    if let Some(DohProvider::Custom(endpoint)) = provider {
+        let (addrs, ttl) = query_custom_doh(endpoint, &host).await?;
+        doh_cache()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key, DohCacheEntry { addrs: addrs.clone(), expires_at: Instant::now() + ttl });
+        return Some(addrs);
+    }
     let client = crate::plain::client();
-    for endpoint in DOH_ENDPOINTS {
+    for endpoint in endpoints {
         let Ok(response) = client
             .get(*endpoint)
-            .query(&[("name", key.as_str()), ("type", "A")])
+            .query(&[("name", host.as_str()), ("type", "A")])
             .header(reqwest::header::ACCEPT, "application/dns-json")
             .timeout(DOH_TIMEOUT)
             .send()
@@ -143,17 +194,62 @@ async fn resolve_discord_doh(host: &str) -> Option<Vec<SocketAddr>> {
             continue;
         };
         if let Some((addrs, ttl)) = parse_doh_ipv4_answers(&body) {
-            doh_cache().lock().unwrap_or_else(|e| e.into_inner()).insert(
-                key,
-                DohCacheEntry {
-                    addrs: addrs.clone(),
-                    expires_at: Instant::now() + ttl,
-                },
-            );
+            doh_cache()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(
+                    key,
+                    DohCacheEntry {
+                        addrs: addrs.clone(),
+                        expires_at: Instant::now() + ttl,
+                    },
+                );
             return Some(addrs);
         }
     }
     None
+}
+
+async fn query_custom_doh(endpoint: reqwest::Url, host: &str) -> Option<(Vec<SocketAddr>, Duration)> {
+    const DNS_MESSAGE: &str = "application/dns-message";
+    const MAX_BODY: usize = u16::MAX as usize;
+    static CLIENT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
+    let client = CLIENT.get_or_init(|| {
+        crate::plain::builder()
+            .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .ok()
+    }).as_ref()?;
+    let query = crate::custom_doh::ipv4_query(host)?;
+    let mut response = client.post(endpoint)
+        .header(reqwest::header::ACCEPT, DNS_MESSAGE)
+        .header(reqwest::header::CONTENT_TYPE, DNS_MESSAGE)
+        .timeout(DOH_TIMEOUT)
+        .body(query)
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let content_type = response.headers().get(reqwest::header::CONTENT_TYPE)?.to_str().ok()?;
+    if !content_type.split(';').next()?.trim().eq_ignore_ascii_case(DNS_MESSAGE)
+        || response.content_length().is_some_and(|length| length > MAX_BODY as u64)
+    {
+        return None;
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if chunk.len() > MAX_BODY - body.len() {
+            return None;
+        }
+        body.extend_from_slice(&chunk);
+    }
+    let (raw, ttl) = crate::custom_doh::parse_ipv4_response(&body, host)?;
+    let addrs: Vec<_> = raw.into_iter().filter(|ip| is_routable_ipv4(*ip))
+        .map(|ip| SocketAddr::new(IpAddr::V4(ip), 0)).collect();
+    (!addrs.is_empty()).then(|| (addrs, Duration::from_secs(u64::from(ttl).min(DOH_MAX_TTL_SECS))))
 }
 
 fn now_unix_secs() -> u64 {
@@ -194,8 +290,8 @@ pub fn keep_tls_profile_in(path: std::path::PathBuf) {
     if TLS_PROFILE_FILE.get().is_some() {
         return;
     }
-    let force_pq = std::env::var_os("CORTEX_FORCE_PQ_TLS").as_deref()
-        == Some(std::ffi::OsStr::new("1"));
+    let force_pq =
+        std::env::var_os("CORTEX_FORCE_PQ_TLS").as_deref() == Some(std::ffi::OsStr::new("1"));
     if !force_pq && load_compact_tls_flag(&path, now_unix_secs()) {
         COMPACT_TLS_FALLBACK.store(true, Ordering::Relaxed);
         info!("restored compact single-packet Discord TLS profile from previous session");
@@ -321,15 +417,12 @@ impl wreq::dns::Resolve for CompactDnsResolver {
         let force_doh = self.force_doh;
         Box::pin(async move {
             let rotation = DNS_ROTATION.fetch_add(1, Ordering::Relaxed);
-            let use_doh = force_doh || doh_fallback_active();
-            let addrs = if use_doh
-                && let Some(doh_addrs) = resolve_discord_doh(name.as_str()).await
+            let use_doh = force_doh || doh_fallback_active() || custom_doh_active();
+            let addrs = if use_doh && let Some(doh_addrs) = resolve_discord_doh(name.as_str()).await
             {
                 doh_addrs
             } else {
-                tokio::net::lookup_host((name.as_str(), 0))
-                    .await?
-                    .collect()
+                tokio::net::lookup_host((name.as_str(), 0)).await?.collect()
             };
             let ordered = order_compact_addrs(addrs, rotation);
             Ok(Box::new(ordered.into_iter()) as wreq::dns::Addrs)
@@ -562,7 +655,7 @@ pub fn builder_for(compact: bool) -> wreq::ClientBuilder {
     } else {
         builder_with(chrome_152_emulation())
     };
-    if compact || doh_fallback_active() {
+    if compact || doh_fallback_active() || custom_doh_active() {
         builder.dns_resolver(CompactDnsResolver::system())
     } else {
         builder
@@ -675,7 +768,7 @@ async fn open_with(
         .retry(wreq::retry::Policy::never());
     if let Some((host, addrs)) = resolved {
         builder = builder.resolve_to_addrs(host.to_owned(), addrs.iter().copied());
-    } else if compact || doh_fallback_active() {
+    } else if compact || doh_fallback_active() || custom_doh_active() {
         builder = builder.dns_resolver(CompactDnsResolver::system());
     }
     let mut request = builder
@@ -705,7 +798,15 @@ async fn open(
 ) -> Result<WebSocketStream<wreq::Upgraded>, SocketError> {
     let primary_compact = compact_tls_active();
     if !url.starts_with("wss://") {
-        return open_with(url, origin, accept_language, config, resolved, primary_compact).await;
+        return open_with(
+            url,
+            origin,
+            accept_language,
+            config,
+            resolved,
+            primary_compact,
+        )
+        .await;
     }
     let hedge_after = if primary_compact {
         WS_RETRY_HEDGE_AFTER
@@ -717,7 +818,14 @@ async fn open(
             enable_compact_tls_fallback();
         }
     };
-    let first = open_with(url, origin, accept_language, config, resolved, primary_compact);
+    let first = open_with(
+        url,
+        origin,
+        accept_language,
+        config,
+        resolved,
+        primary_compact,
+    );
     tokio::pin!(first);
     tokio::select! {
         res = &mut first => match res {
@@ -865,7 +973,10 @@ mod tests {
                 .timeout(Duration::from_secs(2))
                 .build()
                 .unwrap();
-            let _ = client.get(format!("https://discord.com:{}/", address.port())).send().await;
+            let _ = client
+                .get(format!("https://discord.com:{}/", address.port()))
+                .send()
+                .await;
             accept.await.unwrap()
         }
 

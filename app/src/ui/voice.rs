@@ -1208,6 +1208,7 @@ impl Root {
         before: Option<Vec<Id>>,
         streams_before: Option<Vec<Id>>,
         data: &serde_json::Value,
+        cx: &mut Context<Self>,
     ) {
         let parse =
             |value: &serde_json::Value| value.as_str().and_then(|text| text.parse::<Id>().ok());
@@ -1240,6 +1241,82 @@ impl Root {
                 self.video.clear_watched_owners();
                 crate::sounds::play_event("user_moved");
                 return;
+            }
+        }
+        if let Some(user) = user.filter(|&id| id != me)
+            && parse(&data["channel_id"]) == Some(channel)
+            && (guild == 0 || parse(&data["guild_id"]) == Some(guild))
+        {
+            let joined = before.as_ref().is_some_and(|ids| !ids.contains(&user))
+                && self.others_in_call().is_some_and(|ids| ids.contains(&user));
+            if joined
+                && crate::plugin_on!("AntiUser")
+                && crate::plugins::with(|state| {
+                    state
+                        .value("AntiUser", "userIds")
+                        .as_str()
+                        .is_some_and(|ids| {
+                            ids.split(|ch: char| ch == ',' || ch.is_whitespace())
+                                .any(|id| id.parse::<Id>().ok() == Some(user))
+                        })
+                })
+            {
+                let destination = crate::plugins::with(|state| {
+                    state.value("AntiUser", "moveToChannel").as_str()?.trim().parse::<Id>().ok()
+                });
+                let target = self.stores.guild(guild)
+                    .and_then(|server| server.channels.iter().find(|candidate| Some(candidate.id) == destination))
+                    .filter(|candidate| {
+                        candidate.id != channel
+                            && candidate.kind == dc_state::ChannelKind::Voice
+                            && self.can_in_channel(candidate, dc_state::permissions::CONNECT | dc_state::permissions::VIEW_CHANNEL)
+                    })
+                    .map(|candidate| candidate.id);
+                let message = if let Some(target) = target {
+                    self.move_voice_quietly(guild, target, cx);
+                    "Moved voice channels because a user on your AntiUser list joined."
+                } else {
+                    self.finish_leave_voice(cx);
+                    "Left voice because a user on your AntiUser list joined."
+                };
+                self.put_app_toast(message.to_owned(), true, cx);
+                return;
+            }
+            if (crate::plugin_on!("ScreenShareAlert")
+                || crate::plugin_on!("IllegalcordDynamicIsland"))
+                && streams_before
+                    .as_ref()
+                    .is_some_and(|ids| !ids.contains(&user))
+                && self
+                    .streamers_in_call()
+                    .is_some_and(|ids| ids.contains(&user))
+            {
+                if crate::plugin_on!("ScreenShareAlert") && !self.notification_device().quiet_mode {
+                    self.notification_runtime
+                        .show(crate::notifications::Notice {
+                            channel,
+                            message: 0,
+                            title: "Screen share started".to_owned(),
+                            body: "Someone in your voice channel started sharing their screen."
+                                .to_owned(),
+                        });
+                }
+                if crate::plugin_on!("IllegalcordDynamicIsland") {
+                    let at = std::time::Instant::now();
+                    self.dynamic_island_alert = Some(at);
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_secs(5))
+                            .await;
+                        let _ = this.update(cx, |this, cx| {
+                            if this.dynamic_island_alert == Some(at) {
+                                this.dynamic_island_alert = None;
+                                cx.notify();
+                            }
+                        });
+                    })
+                    .detach();
+                }
             }
         }
         // `stream_started` and `stream_ended` come first in `SE`, before the join and leave sounds.
@@ -2025,7 +2102,9 @@ impl Root {
                             .flex_none()
                             .size(px(24.))
                             .rounded_full()
-                            .bg(crate::ui::settings::client_theme::solid("--background-base-lowest"))
+                            .bg(crate::ui::settings::client_theme::solid(
+                                "--background-base-lowest",
+                            ))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -2108,8 +2187,8 @@ impl Root {
             if avatar.is_none() {
                 self.want_image(key, url, cx);
             }
-            let speaking = self.voice_member_speaking(state)
-                || self.voice_member_soundboard_playing(member);
+            let speaking =
+                self.voice_member_speaking(state) || self.voice_member_soundboard_playing(member);
             let anchor_key = gpui::SharedString::from(format!("vu-collapsed-{channel}-{member}"));
             let ring_color = if speaking {
                 "--status-speaking"
@@ -3015,42 +3094,90 @@ mod stream_row_tests {
         use dc_state::VoiceState;
         let base = VoiceState::default();
         // Normal unmuted remote speaker lights the ring.
-        assert!(super::should_show_speaking_ring(true, &base, false, false, None));
-        assert!(super::should_show_speaking_ring(true, &base, false, false, Some((0.5, false))));
+        assert!(super::should_show_speaking_ring(
+            true, &base, false, false, None
+        ));
+        assert!(super::should_show_speaking_ring(
+            true,
+            &base,
+            false,
+            false,
+            Some((0.5, false))
+        ));
         // Not speaking -> off.
-        assert!(!super::should_show_speaking_ring(false, &base, false, false, None));
+        assert!(!super::should_show_speaking_ring(
+            false, &base, false, false, None
+        ));
         // Self-muted, server-muted, or stage-suppressed -> off.
         assert!(!super::should_show_speaking_ring(
             true,
-            &VoiceState { self_mute: true, ..base.clone() },
+            &VoiceState {
+                self_mute: true,
+                ..base.clone()
+            },
             false,
             false,
             None,
         ));
         assert!(!super::should_show_speaking_ring(
             true,
-            &VoiceState { mute: true, ..base.clone() },
+            &VoiceState {
+                mute: true,
+                ..base.clone()
+            },
             false,
             false,
             None,
         ));
         assert!(!super::should_show_speaking_ring(
             true,
-            &VoiceState { suppress: true, ..base.clone() },
+            &VoiceState {
+                suppress: true,
+                ..base.clone()
+            },
             false,
             false,
             None,
         ));
         // Locally muted or 0% local volume -> off.
-        assert!(!super::should_show_speaking_ring(true, &base, false, false, Some((1.0, true))));
-        assert!(!super::should_show_speaking_ring(true, &base, false, false, Some((0.0, false))));
+        assert!(!super::should_show_speaking_ring(
+            true,
+            &base,
+            false,
+            false,
+            Some((1.0, true))
+        ));
+        assert!(!super::should_show_speaking_ring(
+            true,
+            &base,
+            false,
+            false,
+            Some((0.0, false))
+        ));
         // Music bot that is only self_deaf (not muted) with non-zero volume still lights ring,
         // but goes dark when lowered to 0%.
-        let bot = VoiceState { self_deaf: true, ..base.clone() };
-        assert!(super::should_show_speaking_ring(true, &bot, false, false, Some((0.5, false))));
-        assert!(!super::should_show_speaking_ring(true, &bot, false, false, Some((0.0, false))));
+        let bot = VoiceState {
+            self_deaf: true,
+            ..base.clone()
+        };
+        assert!(super::should_show_speaking_ring(
+            true,
+            &bot,
+            false,
+            false,
+            Some((0.5, false))
+        ));
+        assert!(!super::should_show_speaking_ring(
+            true,
+            &bot,
+            false,
+            false,
+            Some((0.0, false))
+        ));
         // Self muted via engine -> off.
-        assert!(!super::should_show_speaking_ring(true, &base, true, true, None));
+        assert!(!super::should_show_speaking_ring(
+            true, &base, true, true, None
+        ));
     }
 }
 
@@ -3234,6 +3361,7 @@ mod crowded_voice_tests {
                     &json!({
                         "guild_id": GUILD.to_string(), "channel_id": "21", "user_id": ME.to_string(),
                     }),
+                    cx,
                 );
             });
             assert_eq!(camera(&root, cx), (false, false));
@@ -3286,7 +3414,10 @@ mod crowded_voice_tests {
                 cx.run_until_parked();
             }
             let rows = built(&root, cx);
-            assert!(rows.contains(&FIRST), "the first person is in view: {rows:?}");
+            assert!(
+                rows.contains(&FIRST),
+                "the first person is in view: {rows:?}"
+            );
             assert!(
                 !rows.contains(&(FIRST + PEOPLE - 1)),
                 "the last of {PEOPLE} people is far below the view"
@@ -3545,7 +3676,10 @@ mod crowded_voice_tests {
                     .filter(|id| ready.observe(*id, true, late).0)
                     .count()
             });
-            assert_eq!(failed, 0, "{failed} of {PEOPLE} cameras that are off still show the error");
+            assert_eq!(
+                failed, 0,
+                "{failed} of {PEOPLE} cameras that are off still show the error"
+            );
         });
     }
 }

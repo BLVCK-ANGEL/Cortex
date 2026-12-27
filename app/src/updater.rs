@@ -160,7 +160,10 @@ pub fn set_channel(channel: Channel) {
         launch::forget_staged(&dir.join("update"));
     }
     set_state(State::NotAvailable);
-    set_status(|status| status.release_notes = None);
+    set_status(|status| {
+        status.release_notes = None;
+        status.offered_version = None;
+    });
     let capture = crate::storage::is_capture_run();
     CHECK_REQUESTS.request_or_recheck(capture, state().allows_check());
 }
@@ -1465,6 +1468,8 @@ pub struct Status {
     pub not_installed: bool,
     /// Release notes from the last release answer on this channel.
     pub release_notes: Option<ReleaseNotes>,
+    /// The newer release found by the most recent successful check, even without release notes.
+    pub offered_version: Option<Version>,
 }
 
 static STATUS: Mutex<Status> = Mutex::new(Status {
@@ -1474,6 +1479,7 @@ static STATUS: Mutex<Status> = Mutex::new(Status {
     progress: None,
     not_installed: false,
     release_notes: None,
+    offered_version: None,
 });
 
 pub fn status() -> Status {
@@ -1724,7 +1730,7 @@ pub fn attach(sender: UnboundedSender<Update>) {
 /// Checks release metadata for source, portable, and unsigned builds.
 async fn check_release_metadata() -> Result<()> {
     let channel = channel();
-    let feed = Policy::STRICT.feed_url(&channel.feed(EDITION_REPOSITORY))?;
+    let feed = configured_feed()?;
     let client = build_client(&feed, Policy::STRICT)?;
     let release = match fetch_feed(&client, &feed, FEED_STALL).await? {
         None => None,
@@ -1749,7 +1755,12 @@ async fn check_release_metadata() -> Result<()> {
             })
         }
     };
-    set_status(|status| status.release_notes = release);
+    if self::channel() == channel {
+        set_status(|status| {
+            status.offered_version = release.as_ref().map(|notes| notes.version.clone());
+            status.release_notes = release;
+        });
+    }
     Ok(())
 }
 
@@ -1806,6 +1817,9 @@ async fn cycle() -> Result<()> {
             refuse: &|_| false,
             on_release: &record_notes,
             begin: &|manifest| {
+                if self::channel() == channel {
+                    set_status(|status| status.offered_version = Some(manifest.version.clone()));
+                }
                 // A staged setup keeps the "ready" state, and with it the button, while its successor downloads.
                 if staged.is_none() {
                     set_state(State::Downloading {
@@ -1818,6 +1832,9 @@ async fn cycle() -> Result<()> {
     )
     .await?;
     let Some(ready) = found else {
+        if self::channel() == channel {
+            set_status(|status| status.offered_version = staged.as_ref().map(|ready| ready.manifest.version.clone()));
+        }
         return Ok(());
     };
     if self::channel() != channel {

@@ -300,6 +300,7 @@ struct Live {
     last: StreamUpdate,
     /// What the picker chose, for the panel row and the tile's badge.
     started: Option<Started>,
+    started_at: Instant,
     /// What a watched stream says it sends at most (`StreamEvent::Quality`).
     remote_quality: Option<(Option<u32>, u32)>,
     /// Module 773262: DAVE MLS stream epoch authenticator (`StreamEvent::Live { privacy_code }`).
@@ -2228,17 +2229,42 @@ impl Root {
                 retry: stream_backoff(),
                 last,
                 started: Some(started),
+                started_at: Instant::now(),
                 remote_quality: None,
                 privacy_code: None,
                 video_known: false,
             },
         );
+        let island_stream_started = self.video.streams[&key].started_at;
         info!("stream: create");
         let _ = self.requests.send(Request::StreamOp {
             op: Op::StreamCreate,
             data: streams::create(guild, channel, None),
         });
         self.stream_watchdog(key, generation, cx);
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let running = this
+                    .update(cx, |this, cx| {
+                        let running = this.video.sending_stream_key() == Some(key)
+                            && this
+                                .video
+                                .streams
+                                .get(&key)
+                                .is_some_and(|live| live.started_at == island_stream_started);
+                        if running && crate::plugin_on!("IllegalcordDynamicIsland") {
+                            cx.notify();
+                        }
+                        running
+                    })
+                    .unwrap_or(false);
+                if !running {
+                    break;
+                }
+            }
+        })
+        .detach();
         self.streamer_mode_on_stream(true);
         self.sync_quest_heartbeats(cx);
         // `STREAM_START` in the overlay's notifications store: the clips reminder.
@@ -2571,6 +2597,7 @@ impl Root {
                 retry: stream_backoff(),
                 last,
                 started: None,
+                started_at: Instant::now(),
                 remote_quality: watch.then_some((Some(1440), 60)),
                 privacy_code: None,
                 video_known: false,
@@ -2813,6 +2840,7 @@ impl Root {
                 retry: stream_backoff(),
                 last,
                 started: None,
+                started_at: Instant::now(),
                 remote_quality: None,
                 privacy_code: None,
                 video_known: false,
@@ -2848,6 +2876,14 @@ impl Root {
             },
             cx,
         ))
+    }
+
+    pub(super) fn own_stream_elapsed(&self) -> Option<Duration> {
+        let key = self.video.sending_stream_key()?;
+        self.video
+            .streams
+            .get(&key)
+            .map(|live| live.started_at.elapsed())
     }
 
     /// What our own stream was started with.
@@ -3440,10 +3476,8 @@ impl Root {
                     match next.on_update(&apps) {
                         DirectorAction::Switch(target) => {
                             let hwnd = target.window_handle?;
-                            let source = dc_media::screen::window_source_fallback(
-                                hwnd,
-                                &target.name,
-                            )?;
+                            let source =
+                                dc_media::screen::window_source_fallback(hwnd, &target.name)?;
                             Some((next, target, source))
                         }
                         DirectorAction::Keep | DirectorAction::Pause | DirectorAction::Stop => None,
@@ -3660,6 +3694,7 @@ mod tests {
             connected: false,
             retry: stream_backoff(),
             started: None,
+            started_at: Instant::now(),
             remote_quality: None,
             privacy_code: None,
             video_known: false,
@@ -4368,35 +4403,29 @@ mod camera_text_tests {
             },
         ];
         let mut stored = "mf:cam-2".to_owned();
-        let rejected = apply_camera_choice(
-            "mf:card-1",
-            true,
-            Some("mf:card-1"),
-            &devices,
-            |chosen| stored = chosen.to_owned(),
-        );
+        let rejected =
+            apply_camera_choice("mf:card-1", true, Some("mf:card-1"), &devices, |chosen| {
+                stored = chosen.to_owned()
+            });
         assert_eq!(rejected, Err(GO_LIVE_CAMERA_CONFLICT));
-        assert_eq!(stored, "mf:cam-2", "rejected choice must not overwrite stored camera");
+        assert_eq!(
+            stored, "mf:cam-2",
+            "rejected choice must not overwrite stored camera"
+        );
 
         // Choosing a different camera succeeds and persists.
-        let allowed = apply_camera_choice(
-            "mf:cam-2",
-            true,
-            Some("mf:card-1"),
-            &devices,
-            |chosen| stored = chosen.to_owned(),
-        );
+        let allowed =
+            apply_camera_choice("mf:cam-2", true, Some("mf:card-1"), &devices, |chosen| {
+                stored = chosen.to_owned()
+            });
         assert_eq!(allowed, Ok(()));
         assert_eq!(stored, "mf:cam-2");
 
         // When call camera is off, choosing the device still updates storage (camera is not opened).
-        let when_off = apply_camera_choice(
-            "mf:card-1",
-            false,
-            Some("mf:card-1"),
-            &devices,
-            |chosen| stored = chosen.to_owned(),
-        );
+        let when_off =
+            apply_camera_choice("mf:card-1", false, Some("mf:card-1"), &devices, |chosen| {
+                stored = chosen.to_owned()
+            });
         assert_eq!(when_off, Ok(()));
         assert_eq!(stored, "mf:card-1");
     }
@@ -4448,12 +4477,7 @@ mod window_tests {
         root.video.frames.store(RemoteFrame {
             user: PEER,
             source: VideoSource::Camera,
-            picture: dc_media::Picture::from_bytes(
-                64,
-                36,
-                dc_media::Layout::I420,
-                vec![luma; len],
-            ),
+            picture: dc_media::Picture::from_bytes(64, 36, dc_media::Layout::I420, vec![luma; len]),
             colour: Default::default(),
         });
         root.video_convert(cx);
@@ -4479,7 +4503,12 @@ mod window_tests {
                 });
                 let (counts, _watching) =
                     root.update(cx, |root, cx| root.regions.watch_for_tests(cx));
-                let take = || counts.iter().map(std::cell::Cell::take).collect::<Vec<u32>>();
+                let take = || {
+                    counts
+                        .iter()
+                        .map(std::cell::Cell::take)
+                        .collect::<Vec<u32>>()
+                };
 
                 // The way in of the call view has ended; the spinner of the tile runs on.
                 for _ in 0..4 {
@@ -4510,7 +4539,10 @@ mod window_tests {
                 root.update(cx, |root, cx| arrive(root, 200, cx));
                 cx.run_until_parked();
                 let after = root.read_with(cx, |root, _| root.video.images.shown_seq(&key));
-                assert!(after > before, "the second picture is the tile's: {before:?} {after:?}");
+                assert!(
+                    after > before,
+                    "the second picture is the tile's: {before:?} {after:?}"
+                );
                 assert_eq!(take(), [0; KINDS + 1], "the second picture");
             })
             .unwrap()

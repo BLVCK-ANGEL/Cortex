@@ -450,7 +450,11 @@ impl Root {
                                     .child(
                                         Self::template_button(
                                             "server-template-preview",
-                                            "Preview Template".to_owned(),
+                                            if crate::plugin_on!("ServerCloner") {
+                                                "Clone from Template".to_owned()
+                                            } else {
+                                                "Preview Template".to_owned()
+                                            },
                                             false,
                                         )
                                         .on_click(cx.listener(move |this, _, window, cx| {
