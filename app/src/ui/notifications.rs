@@ -264,7 +264,7 @@ impl Root {
             self.open_notification_channel(1568692565136375900, cx);
         }
     }
-    fn notification_device(&self) -> DeviceSettings {
+    pub(super) fn notification_device(&self) -> DeviceSettings {
         let user = self.stores.current_user.as_ref().map(|user| user.id);
         let on = |key| crate::notifications::switch_value(key, user).unwrap_or(false);
         let streamer = on("streaming_enable_streamer_mode");
@@ -1116,10 +1116,25 @@ mod tests {
 
     #[test]
     fn overlay_suppresses_duplicate_desktop_toast_and_flash() {
-        assert_eq!(Root::should_deliver_desktop(true, true, false, false), (true, true));
-        assert_eq!(Root::should_deliver_desktop(true, true, true, false), (true, false));
-        assert_eq!(Root::should_deliver_desktop(true, true, false, true), (false, false));
-        assert_eq!(Root::should_deliver_desktop(false, true, false, false), (false, true));
-        assert_eq!(Root::should_deliver_desktop(false, true, false, true), (false, false));
+        assert_eq!(
+            Root::should_deliver_desktop(true, true, false, false),
+            (true, true)
+        );
+        assert_eq!(
+            Root::should_deliver_desktop(true, true, true, false),
+            (true, false)
+        );
+        assert_eq!(
+            Root::should_deliver_desktop(true, true, false, true),
+            (false, false)
+        );
+        assert_eq!(
+            Root::should_deliver_desktop(false, true, false, false),
+            (false, true)
+        );
+        assert_eq!(
+            Root::should_deliver_desktop(false, true, false, true),
+            (false, false)
+        );
     }
 }

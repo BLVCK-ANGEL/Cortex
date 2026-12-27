@@ -359,6 +359,7 @@ fn number_value(number: f64) -> Value {
 pub(crate) enum Origin {
     Vencord,
     Equicord,
+    Illegalcord,
     /// Written for gravecord, not a port.
     Gravecord,
 }
@@ -368,6 +369,7 @@ impl Origin {
         match self {
             Origin::Vencord => "Vencord",
             Origin::Equicord => "Equicord",
+            Origin::Illegalcord => "Illegalcord",
             Origin::Gravecord => "Gravecord",
         }
     }
@@ -1364,7 +1366,10 @@ const QUESTIFY_EXPIRED_SUBSORT_OPTIONS: &[(&str, Lit)] = &[
 const QUESTIFY_INCLUDED_TYPE_OPTIONS: &[(&str, Lit)] = &[
     ("Watch Video", Lit::Str("WATCH_VIDEO")),
     ("Watch Video on Mobile", Lit::Str("WATCH_VIDEO_ON_MOBILE")),
-    ("Achievement in Activity", Lit::Str("ACHIEVEMENT_IN_ACTIVITY")),
+    (
+        "Achievement in Activity",
+        Lit::Str("ACHIEVEMENT_IN_ACTIVITY"),
+    ),
     ("Achievement in Game", Lit::Str("ACHIEVEMENT_IN_GAME")),
     ("Play Activity", Lit::Str("PLAY_ACTIVITY")),
     ("Play on Desktop", Lit::Str("PLAY_ON_DESKTOP")),
@@ -1398,16 +1403,46 @@ const QUESTIFY_INCLUDED_TYPE_FIELDS: &[ListField] = &[
 ];
 
 const QUESTIFY_INCLUDED_TYPE_DEFAULTS: &[&[(&str, Lit)]] = &[
-    &[("type", Lit::Str("WATCH_VIDEO")), ("enabled", Lit::Bool(true))],
-    &[("type", Lit::Str("WATCH_VIDEO_ON_MOBILE")), ("enabled", Lit::Bool(true))],
-    &[("type", Lit::Str("ACHIEVEMENT_IN_ACTIVITY")), ("enabled", Lit::Bool(true))],
-    &[("type", Lit::Str("ACHIEVEMENT_IN_GAME")), ("enabled", Lit::Bool(true))],
-    &[("type", Lit::Str("PLAY_ACTIVITY")), ("enabled", Lit::Bool(true))],
-    &[("type", Lit::Str("PLAY_ON_DESKTOP")), ("enabled", Lit::Bool(true))],
-    &[("type", Lit::Str("PLAY_ON_DESKTOP_V2")), ("enabled", Lit::Bool(true))],
-    &[("type", Lit::Str("STREAM_ON_DESKTOP")), ("enabled", Lit::Bool(true))],
-    &[("type", Lit::Str("PLAY_ON_PLAYSTATION")), ("enabled", Lit::Bool(true))],
-    &[("type", Lit::Str("PLAY_ON_XBOX")), ("enabled", Lit::Bool(true))],
+    &[
+        ("type", Lit::Str("WATCH_VIDEO")),
+        ("enabled", Lit::Bool(true)),
+    ],
+    &[
+        ("type", Lit::Str("WATCH_VIDEO_ON_MOBILE")),
+        ("enabled", Lit::Bool(true)),
+    ],
+    &[
+        ("type", Lit::Str("ACHIEVEMENT_IN_ACTIVITY")),
+        ("enabled", Lit::Bool(true)),
+    ],
+    &[
+        ("type", Lit::Str("ACHIEVEMENT_IN_GAME")),
+        ("enabled", Lit::Bool(true)),
+    ],
+    &[
+        ("type", Lit::Str("PLAY_ACTIVITY")),
+        ("enabled", Lit::Bool(true)),
+    ],
+    &[
+        ("type", Lit::Str("PLAY_ON_DESKTOP")),
+        ("enabled", Lit::Bool(true)),
+    ],
+    &[
+        ("type", Lit::Str("PLAY_ON_DESKTOP_V2")),
+        ("enabled", Lit::Bool(true)),
+    ],
+    &[
+        ("type", Lit::Str("STREAM_ON_DESKTOP")),
+        ("enabled", Lit::Bool(true)),
+    ],
+    &[
+        ("type", Lit::Str("PLAY_ON_PLAYSTATION")),
+        ("enabled", Lit::Bool(true)),
+    ],
+    &[
+        ("type", Lit::Str("PLAY_ON_XBOX")),
+        ("enabled", Lit::Bool(true)),
+    ],
     &[("type", Lit::Str("1")), ("enabled", Lit::Bool(true))],
     &[("type", Lit::Str("2")), ("enabled", Lit::Bool(true))],
     &[("type", Lit::Str("3")), ("enabled", Lit::Bool(true))],
@@ -1418,7 +1453,10 @@ const QUESTIFY_INCLUDED_TYPE_DEFAULTS: &[&[(&str, Lit)]] = &[
 const QUESTIFY_AUTOCOMPLETE_TYPE_OPTIONS: &[(&str, Lit)] = &[
     ("Watch Video (Desktop)", Lit::Str("WATCH_VIDEO")),
     ("Watch Video (Mobile)", Lit::Str("WATCH_VIDEO_ON_MOBILE")),
-    ("Achievement in Activity", Lit::Str("ACHIEVEMENT_IN_ACTIVITY")),
+    (
+        "Achievement in Activity",
+        Lit::Str("ACHIEVEMENT_IN_ACTIVITY"),
+    ),
     ("Play Activity", Lit::Str("PLAY_ACTIVITY")),
     ("Play on Desktop", Lit::Str("PLAY_ON_DESKTOP")),
     ("Stream on Desktop", Lit::Str("STREAM_ON_DESKTOP")),
@@ -1445,17 +1483,174 @@ const QUESTIFY_AUTOCOMPLETE_TYPE_FIELDS: &[ListField] = &[
 ];
 
 const QUESTIFY_AUTOCOMPLETE_TYPE_DEFAULTS: &[&[(&str, Lit)]] = &[
-    &[("type", Lit::Str("WATCH_VIDEO")), ("enabled", Lit::Bool(false))],
-    &[("type", Lit::Str("WATCH_VIDEO_ON_MOBILE")), ("enabled", Lit::Bool(false))],
-    &[("type", Lit::Str("ACHIEVEMENT_IN_ACTIVITY")), ("enabled", Lit::Bool(false))],
-    &[("type", Lit::Str("PLAY_ACTIVITY")), ("enabled", Lit::Bool(false))],
-    &[("type", Lit::Str("PLAY_ON_DESKTOP")), ("enabled", Lit::Bool(false))],
-    &[("type", Lit::Str("STREAM_ON_DESKTOP")), ("enabled", Lit::Bool(false))],
-    &[("type", Lit::Str("PLAY_ON_PLAYSTATION")), ("enabled", Lit::Bool(false))],
-    &[("type", Lit::Str("PLAY_ON_XBOX")), ("enabled", Lit::Bool(false))],
+    &[
+        ("type", Lit::Str("WATCH_VIDEO")),
+        ("enabled", Lit::Bool(false)),
+    ],
+    &[
+        ("type", Lit::Str("WATCH_VIDEO_ON_MOBILE")),
+        ("enabled", Lit::Bool(false)),
+    ],
+    &[
+        ("type", Lit::Str("ACHIEVEMENT_IN_ACTIVITY")),
+        ("enabled", Lit::Bool(false)),
+    ],
+    &[
+        ("type", Lit::Str("PLAY_ACTIVITY")),
+        ("enabled", Lit::Bool(false)),
+    ],
+    &[
+        ("type", Lit::Str("PLAY_ON_DESKTOP")),
+        ("enabled", Lit::Bool(false)),
+    ],
+    &[
+        ("type", Lit::Str("STREAM_ON_DESKTOP")),
+        ("enabled", Lit::Bool(false)),
+    ],
+    &[
+        ("type", Lit::Str("PLAY_ON_PLAYSTATION")),
+        ("enabled", Lit::Bool(false)),
+    ],
+    &[
+        ("type", Lit::Str("PLAY_ON_XBOX")),
+        ("enabled", Lit::Bool(false)),
+    ],
 ];
 
 pub(crate) const DEFS: &[Def] = &[
+    Def {
+        id: "CustomDNS",
+        name: "CustomDNS",
+        description: "Choose Cloudflare, Google, or your own DNS-over-HTTPS endpoint for new Discord connections.",
+        origin: Origin::Illegalcord,
+        source: "src/illegalcordplugins/CustomDNS/index.tsx",
+        authors: &["irritably"],
+        default_on: false,
+        settings: &[
+            Setting {
+                key: "provider",
+                label: "DNS provider",
+                description: "Restart Cortex after changing this setting. The provider receives Discord hostname queries.",
+                kind: Kind::Select {
+                    options: &[
+                        ("Cloudflare", Lit::Str("cloudflare")),
+                        ("Google", Lit::Str("google")),
+                        ("Custom", Lit::Str("custom")),
+                    ],
+                    default: 0,
+                },
+            },
+            Setting {
+                key: "customDohUrl",
+                label: "Custom DoH endpoint",
+                description: "Enter the full HTTPS URL for your resolver, such as https://dns.quad9.net/dns-query. Used only when Custom is selected. Cortex falls back to normal DNS if the endpoint is unavailable.",
+                kind: Kind::Text { default: "", max_len: 1024 },
+            },
+        ],
+    },
+    Def {
+        id: "ServerCloner",
+        name: "ServerCloner",
+        description: "Open the official create-server flow from an existing server template.",
+        origin: Origin::Illegalcord,
+        source: "src/illegalcordplugins/serverCloner/index.tsx",
+        authors: &["Block"],
+        default_on: false,
+        settings: &[],
+    },
+    Def {
+        id: "BetterTimeMention",
+        name: "BetterTimeMention",
+        description: "Adds relative durations and UTC offsets to the timestamp picker.",
+        origin: Origin::Equicord,
+        source: "src/equicordplugins/betterTimeMention/index.ts",
+        authors: &["creations"],
+        default_on: false,
+        settings: &[],
+    },
+    Def {
+        id: "FolderNotificationSettings",
+        name: "FolderNotificationSettings",
+        description: "Set notification levels or mute every server in a folder.",
+        origin: Origin::Equicord,
+        source: "src/equicordplugins/folderNotificationSettings/index.tsx",
+        authors: &["rusk"],
+        default_on: false,
+        settings: &[],
+    },
+    Def {
+        id: "IllegalcordDynamicIsland",
+        name: "IllegalcordDynamicIsland",
+        description: "Show a compact panel for Spotify, calls, screen sharing and recent alerts.",
+        origin: Origin::Illegalcord,
+        source: "src/illegalcordplugins/IllegalcordDynamicIsland/index.tsx",
+        authors: &["irritably"],
+        default_on: false,
+        settings: &[],
+    },
+    Def {
+        id: "ScreenShareAlert",
+        name: "ScreenShareAlert",
+        description: "Send a desktop notification when another member starts sharing in your voice channel.",
+        origin: Origin::Illegalcord,
+        source: "src/illegalcordplugins/ScreenShareAlert/index.tsx",
+        authors: &["irritably"],
+        default_on: false,
+        settings: &[],
+    },
+    Def {
+        id: "VoiceServerInfo",
+        name: "VoiceServerInfo",
+        description: "Show the connected voice relay in RTC Debug.",
+        origin: Origin::Illegalcord,
+        source: "src/illegalcordplugins/voiceServerInfo/index.tsx",
+        authors: &["irritably"],
+        default_on: false,
+        settings: &[],
+    },
+    Def {
+        id: "AntiUser",
+        name: "AntiUser",
+        description: "Move or disconnect your voice connection when a user on your list joins.",
+        origin: Origin::Illegalcord,
+        source: "src/illegalcordplugins/AntiUser/index.tsx",
+        authors: &["irritably"],
+        default_on: false,
+        settings: &[
+            Setting {
+                key: "userIds",
+                label: "User IDs to avoid",
+                description: "Comma-separated Discord user IDs.",
+                kind: Kind::Text { default: "", max_len: 2048 },
+            },
+            Setting {
+                key: "moveToChannel",
+                label: "Fallback voice channel ID",
+                description: "Use a voice channel you can join in the same server. Leave this blank to disconnect.",
+                kind: Kind::Text { default: "", max_len: 20 },
+            },
+        ],
+    },
+    Def {
+        id: "BetterMicrophone",
+        name: "BetterMicrophone",
+        description: "Extend the microphone input slider to 200%.",
+        origin: Origin::Illegalcord,
+        source: "src/illegalcordplugins/betterMicrophone.desktop/index.tsx",
+        authors: &["phil"],
+        default_on: false,
+        settings: &[],
+    },
+    Def {
+        id: "StreamProofEnhanched",
+        name: "StreamProofEnhanched",
+        description: "Mask personal information and invite links while sharing inside Cortex.",
+        origin: Origin::Illegalcord,
+        source: "src/illegalcordplugins/StreamProof/index.tsx",
+        authors: &["irritably"],
+        default_on: false,
+        settings: &[],
+    },
     Def {
         id: "AccountPanelServerProfile",
         name: "AccountPanelServerProfile",
@@ -10786,23 +10981,108 @@ pub(crate) const DEFS: &[Def] = &[
                 description: "VSCode color theme applied to code blocks.",
                 kind: Kind::Select {
                     options: &[
-                        ("Dark Plus", Lit::Str("https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/dark-plus.json")),
-                        ("Light Plus", Lit::Str("https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/light-plus.json")),
-                        ("Catppuccin Mocha", Lit::Str("https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/catppuccin-mocha.json")),
-                        ("Dracula", Lit::Str("https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/dracula.json")),
-                        ("GitHub Dark", Lit::Str("https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/github-dark.json")),
-                        ("GitHub Light", Lit::Str("https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/github-light.json")),
-                        ("Gruvbox Dark", Lit::Str("https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/gruvbox-dark-medium.json")),
-                        ("Material Darker", Lit::Str("https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/material-theme-darker.json")),
-                        ("Monokai", Lit::Str("https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/monokai.json")),
-                        ("Nord", Lit::Str("https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/nord.json")),
-                        ("One Dark Pro", Lit::Str("https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/one-dark-pro.json")),
-                        ("Rose Pine", Lit::Str("https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/rose-pine.json")),
-                        ("Solarized Dark", Lit::Str("https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/solarized-dark.json")),
-                        ("Solarized Light", Lit::Str("https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/solarized-light.json")),
-                        ("Tokyo Night", Lit::Str("https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/tokyo-night.json")),
-                        ("Vitesse Dark", Lit::Str("https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/vitesse-dark.json")),
-                        ("Ayu Dark", Lit::Str("https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/ayu-dark.json")),
+                        (
+                            "Dark Plus",
+                            Lit::Str(
+                                "https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/dark-plus.json",
+                            ),
+                        ),
+                        (
+                            "Light Plus",
+                            Lit::Str(
+                                "https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/light-plus.json",
+                            ),
+                        ),
+                        (
+                            "Catppuccin Mocha",
+                            Lit::Str(
+                                "https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/catppuccin-mocha.json",
+                            ),
+                        ),
+                        (
+                            "Dracula",
+                            Lit::Str(
+                                "https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/dracula.json",
+                            ),
+                        ),
+                        (
+                            "GitHub Dark",
+                            Lit::Str(
+                                "https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/github-dark.json",
+                            ),
+                        ),
+                        (
+                            "GitHub Light",
+                            Lit::Str(
+                                "https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/github-light.json",
+                            ),
+                        ),
+                        (
+                            "Gruvbox Dark",
+                            Lit::Str(
+                                "https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/gruvbox-dark-medium.json",
+                            ),
+                        ),
+                        (
+                            "Material Darker",
+                            Lit::Str(
+                                "https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/material-theme-darker.json",
+                            ),
+                        ),
+                        (
+                            "Monokai",
+                            Lit::Str(
+                                "https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/monokai.json",
+                            ),
+                        ),
+                        (
+                            "Nord",
+                            Lit::Str(
+                                "https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/nord.json",
+                            ),
+                        ),
+                        (
+                            "One Dark Pro",
+                            Lit::Str(
+                                "https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/one-dark-pro.json",
+                            ),
+                        ),
+                        (
+                            "Rose Pine",
+                            Lit::Str(
+                                "https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/rose-pine.json",
+                            ),
+                        ),
+                        (
+                            "Solarized Dark",
+                            Lit::Str(
+                                "https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/solarized-dark.json",
+                            ),
+                        ),
+                        (
+                            "Solarized Light",
+                            Lit::Str(
+                                "https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/solarized-light.json",
+                            ),
+                        ),
+                        (
+                            "Tokyo Night",
+                            Lit::Str(
+                                "https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/tokyo-night.json",
+                            ),
+                        ),
+                        (
+                            "Vitesse Dark",
+                            Lit::Str(
+                                "https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/vitesse-dark.json",
+                            ),
+                        ),
+                        (
+                            "Ayu Dark",
+                            Lit::Str(
+                                "https://cdn.jsdelivr.net/gh/shikijs/textmate-grammars-themes@bc5436518111d87ea58eb56d97b3f9bec30e6b83/packages/tm-themes/themes/ayu-dark.json",
+                            ),
+                        ),
                     ],
                     default: 0,
                 },

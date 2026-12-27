@@ -439,9 +439,7 @@ impl Capture {
     }
     fn take_codec_failure(&self) -> Option<VideoCodec> {
         match self {
-            Self::Screen(worker) => worker
-                .take_codec_failure()
-                .and_then(VideoCodec::from_media),
+            Self::Screen(worker) => worker.take_codec_failure().and_then(VideoCodec::from_media),
             Self::Device(device) => device
                 .video
                 .take_codec_failure()
@@ -536,7 +534,13 @@ impl Capture {
                 let bt709 = worker.local_bt709_flag();
                 let trace = LocalHubTrace::default();
                 worker.set_local_sink(Some(Arc::new(move |picture| {
-                    deliver_local_preview(&hub, owner, picture, bt709.load(Ordering::Acquire), &trace);
+                    deliver_local_preview(
+                        &hub,
+                        owner,
+                        picture,
+                        bt709.load(Ordering::Acquire),
+                        &trace,
+                    );
                 })));
                 true
             }
@@ -1167,7 +1171,9 @@ fn tick_watch_audio(dave: &Dave, transport_ready: bool, audio: &mut WatchAudio<'
             // One frame per 20 ms of real time: fallback path when no CallPlayout is attached.
             for _ in 0..audio.audio_clock.due(now.into_std()) {
                 if let Some(frame) = audio.mixer.pop_stereo() {
-                    audio.hub.push_stream_audio(audio.owner, audio.audio_queue, frame);
+                    audio
+                        .hub
+                        .push_stream_audio(audio.owner, audio.audio_queue, frame);
                 }
             }
         }
@@ -2740,6 +2746,9 @@ pub(crate) async fn run(
                                 .and_then(|s| s.local_addr().ok())
                                 .map(|a| a.to_string()),
                             media_session_id: media_session_id.clone(),
+                            relay_address: udp.as_ref()
+                                .and_then(|socket| socket.peer_addr().ok())
+                                .map(|address| address.to_string()),
                             ping_ms,
                             available_outgoing_bitrate: avail_bitrate,
                             outbound_bitrate_estimate: avail_bitrate,
@@ -4018,11 +4027,20 @@ mod tests {
         assert_eq!(warn_times, vec![2, 4, 8, 16, 32, 64, 124]);
 
         // Once a keyframe arrives, a subsequent stall starts fresh at +2s again.
-        assert_eq!(watch.awaiting_action(false, at_s(181)), AwaitingAction::default());
-        assert_eq!(watch.awaiting_action(true, at_s(182)), AwaitingAction::default());
+        assert_eq!(
+            watch.awaiting_action(false, at_s(181)),
+            AwaitingAction::default()
+        );
+        assert_eq!(
+            watch.awaiting_action(true, at_s(182)),
+            AwaitingAction::default()
+        );
         assert_eq!(
             watch.awaiting_action(true, at_s(184)),
-            AwaitingAction { ask: true, warn: true }
+            AwaitingAction {
+                ask: true,
+                warn: true
+            }
         );
     }
 
@@ -4386,7 +4404,9 @@ mod tests {
 
     fn test_stream_h264_delta(timestamp: u32) -> EncodedFrame {
         EncodedFrame {
-            data: vec![0, 0, 0, 1, 0x41, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x11, 0x22, 0x33, 0x44, 0x55],
+            data: vec![
+                0, 0, 0, 1, 0x41, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x11, 0x22, 0x33, 0x44, 0x55,
+            ],
             keyframe: false,
             timestamp,
             codec: dc_media::VideoCodec::H264,
@@ -4464,8 +4484,15 @@ mod tests {
                 &mut media,
             )
             .unwrap();
-            assert!(!exec.force_keyframe, "switch while MLS unready must not force a premature keyframe");
-            assert_eq!(dave.protocol(), 1, "stream Sequence A must set protocol to 1");
+            assert!(
+                !exec.force_keyframe,
+                "switch while MLS unready must not force a premature keyframe"
+            );
+            assert_eq!(
+                dave.protocol(),
+                1,
+                "stream Sequence A must set protocol to 1"
+            );
             assert!(!dave.media_ready() && !dave.media_secure());
             assert!(
                 deadline.is_some(),
@@ -4529,7 +4556,11 @@ mod tests {
                 &mut media,
             )
             .unwrap();
-            assert_eq!(dave.protocol(), 1, "stream Sequence B must set protocol to 1");
+            assert_eq!(
+                dave.protocol(),
+                1,
+                "stream Sequence B must set protocol to 1"
+            );
             assert!(!dave.unencrypted());
             assert!(!dave.media_ready() && !dave.media_secure());
             assert!(dave.waiting);
@@ -4589,7 +4620,11 @@ mod tests {
                 &mut media,
             )
             .unwrap();
-            assert_eq!(dave.protocol(), 1, "stream Sequence C must set protocol to 1");
+            assert_eq!(
+                dave.protocol(),
+                1,
+                "stream Sequence C must set protocol to 1"
+            );
             assert!(!dave.unencrypted());
             assert!(!dave.media_ready() && !dave.media_secure());
             assert!(deadline.is_some());
@@ -4647,7 +4682,11 @@ mod tests {
                 &mut media,
             )
             .unwrap();
-            assert_eq!(dave.protocol(), 1, "stream Sequence D must set protocol to 1");
+            assert_eq!(
+                dave.protocol(),
+                1,
+                "stream Sequence D must set protocol to 1"
+            );
             assert!(!dave.unencrypted());
             assert!(dave.transitioning() && !dave.media_secure());
             assert!(deadline.is_some());
@@ -4753,13 +4792,32 @@ mod tests {
         .unwrap();
         assert_eq!(dave.protocol(), 1);
         assert!(effect.force_keyframe, "switch must force a fresh keyframe");
-        assert!(effect.send_pli, "switch must request inbound stream keyframe immediately");
-        assert!(awaiting_keyframe && !sent_keyframe, "next picture must be a keyframe");
+        assert!(
+            effect.send_pli,
+            "switch must request inbound stream keyframe immediately"
+        );
+        assert!(
+            awaiting_keyframe && !sent_keyframe,
+            "next picture must be a keyframe"
+        );
         assert!(frames.try_recv().is_err(), "stale frames must be drained");
-        assert!(pending_audio.is_empty(), "queued stream audio must be cleared");
-        assert!(sound.try_recv().is_err(), "queued sound chunks must be drained");
-        assert_eq!(decoders.active_slots(), 0, "switch must drop inbound stream decoders");
-        assert_eq!(receive::hand_over(&mut receivers, &mut decoders, &mut dave, now), 0);
+        assert!(
+            pending_audio.is_empty(),
+            "queued stream audio must be cleared"
+        );
+        assert!(
+            sound.try_recv().is_err(),
+            "queued sound chunks must be drained"
+        );
+        assert_eq!(
+            decoders.active_slots(),
+            0,
+            "switch must drop inbound stream decoders"
+        );
+        assert_eq!(
+            receive::hand_over(&mut receivers, &mut decoders, &mut dave, now),
+            0
+        );
         assert_eq!(
             receivers.tally().dave_failures,
             0,
@@ -4792,7 +4850,10 @@ mod tests {
         assert!(!stage_switch.finish(&dave, &mut second_media));
 
         let video = sender.as_mut().unwrap();
-        assert!(video.idle(), "waiting unencrypted pacer packets must be thrown away");
+        assert!(
+            video.idle(),
+            "waiting unencrypted pacer packets must be thrown away"
+        );
 
         let packets_before = video.stats_snapshot().packets_sent;
         let after = now + Duration::from_secs(1);
@@ -4859,12 +4920,9 @@ mod tests {
         let stream_gen = playout.begin_stream_session(2);
         assert!(playout.announce_stream_for(stream_gen, 2, 2002, 1.0));
 
-        let mut enc = opus2::Encoder::new(
-            48_000,
-            opus2::Channels::Stereo,
-            opus2::Application::Audio,
-        )
-        .unwrap();
+        let mut enc =
+            opus2::Encoder::new(48_000, opus2::Channels::Stereo, opus2::Application::Audio)
+                .unwrap();
         let mut opus_out = vec![0u8; 4000];
         let mut tone = [0.0f32; 960 * 2];
         for i in 0..960 {
@@ -4963,15 +5021,24 @@ mod tests {
         let bob_pkg = bob.key_package().unwrap();
         let (commit1, welcome1) = server.add(&mut alice, &bob_pkg);
         let id1 = 1u16.to_be_bytes();
-        assert_eq!(bob.group_changed(30, &[&id1[..], &welcome1].concat()), Ok(Some(1)));
-        assert_eq!(alice.group_changed(29, &[&id1[..], &commit1].concat()), Ok(Some(1)));
+        assert_eq!(
+            bob.group_changed(30, &[&id1[..], &welcome1].concat()),
+            Ok(Some(1))
+        );
+        assert_eq!(
+            alice.group_changed(29, &[&id1[..], &commit1].concat()),
+            Ok(Some(1))
+        );
         alice.execute(1).unwrap();
         bob.execute(1).unwrap();
 
         let now = Instant::now();
         let mut stage_switch = StreamStageSwitch::default();
         let mut video = VideoSender::new(200, 201, 150_000, 500_000, 2_500_000);
-        assert_eq!(video.offer(&test_stream_h264_keyframe(12_000), &mut alice, now), Ok(true));
+        assert_eq!(
+            video.offer(&test_stream_h264_keyframe(12_000), &mut alice, now),
+            Ok(true)
+        );
         let mut sender = Some(video);
         let (ftx, mut frames) = mpsc::channel(4);
         ftx.try_send(test_stream_h264_delta(93_000)).unwrap();
@@ -5014,7 +5081,10 @@ mod tests {
                 }
                 forced_new_viewer += 1;
                 let mut joiner = Dave::new(user, 9).unwrap();
-                joiner.session.set_external_sender(&server.external).unwrap();
+                joiner
+                    .session
+                    .set_external_sender(&server.external)
+                    .unwrap();
                 let pkg = joiner.key_package().unwrap();
                 server.add(&mut alice, &pkg).0
             } else {
@@ -5097,13 +5167,22 @@ mod tests {
                 dropped_pictures += 1;
                 forced_awaiting += 1;
             } else {
-                assert_eq!(sender.as_mut().unwrap().offer(&delta, &mut alice, now), Ok(true));
+                assert_eq!(
+                    sender.as_mut().unwrap().offer(&delta, &mut alice, now),
+                    Ok(true)
+                );
             }
         }
         assert_eq!(forced_new_viewer, 3);
         assert_eq!(forced_dave_epoch, 5);
-        assert_eq!(forced_awaiting, 0, "normal v1 stream matches d75e1891: 0 Force::Awaiting");
-        assert_eq!(dropped_pictures, 0, "normal v1 stream matches d75e1891: 0 dropped pictures");
+        assert_eq!(
+            forced_awaiting, 0,
+            "normal v1 stream matches d75e1891: 0 Force::Awaiting"
+        );
+        assert_eq!(
+            dropped_pictures, 0,
+            "normal v1 stream matches d75e1891: 0 dropped pictures"
+        );
         assert!(!awaiting_keyframe && sent_keyframe && live_announced);
         assert_eq!(pending_audio.len(), 1920);
         assert!(frames.try_recv().is_ok());
@@ -5119,12 +5198,9 @@ mod tests {
         let (mut dave, _peer) = Dave::test_stage_upgrade_prepared_pair(9, 7);
         assert!(dave.media_ready() && !dave.media_secure());
 
-        let mut enc = opus2::Encoder::new(
-            48_000,
-            opus2::Channels::Stereo,
-            opus2::Application::Audio,
-        )
-        .unwrap();
+        let mut enc =
+            opus2::Encoder::new(48_000, opus2::Channels::Stereo, opus2::Application::Audio)
+                .unwrap();
         let mut opus_out = vec![0u8; 4000];
         let mut tone = [0.0f32; 960 * 2];
         for i in 0..960 {
@@ -5148,7 +5224,14 @@ mod tests {
         let hub = VideoHub::new();
         let mut audio_clock = clock::FrameClock::default();
         for (i, p) in pkts.iter().enumerate() {
-            assert!(playout.push_stream_packet_for(stream_gen, 1, 2002, i as u16, i as u32 * 960, p));
+            assert!(playout.push_stream_packet_for(
+                stream_gen,
+                1,
+                2002,
+                i as u16,
+                i as u32 * 960,
+                p
+            ));
         }
         let mut watch = WatchAudio {
             playout: Some(&playout),
@@ -5161,7 +5244,10 @@ mod tests {
             audio_clock: &mut audio_clock,
         };
         tick_watch_audio(&dave, true, &mut watch, now);
-        assert!(was_watch_active, "CallPlayout path must stay active during prepared Stage upgrade");
+        assert!(
+            was_watch_active,
+            "CallPlayout path must stay active during prepared Stage upgrade"
+        );
         let mut half = [0.0f32; 960];
         let mut playout_rms = 0.0f32;
         for _ in 0..12 {
@@ -5307,7 +5393,16 @@ mod tests {
             receivers: &mut receivers,
             decoders: &mut decoders,
         };
-        assert!(apply_stream_prepare_epoch(&mut stage_switch, &mut dave, &mut deadline, now, &mut media).unwrap());
+        assert!(
+            apply_stream_prepare_epoch(
+                &mut stage_switch,
+                &mut dave,
+                &mut deadline,
+                now,
+                &mut media
+            )
+            .unwrap()
+        );
         assert_eq!(dave.protocol(), 1);
         assert!(!dave.media_ready() && !dave.media_secure());
 
@@ -5365,7 +5460,10 @@ mod tests {
             DEVICE_CAPTURE_UNPLUGGED,
         ] {
             let reason = DisconnectReason::Failed(text);
-            assert!(ended_locally(&reason), "{text} must not trigger reconnect loop");
+            assert!(
+                ended_locally(&reason),
+                "{text} must not trigger reconnect loop"
+            );
             assert_eq!(device_stream_error(&reason), Some(text));
         }
         assert_eq!(device_stream_error(&DisconnectReason::Requested), None);
@@ -5451,12 +5549,24 @@ mod tests {
             }
         }
         assert!(queued_frames >= 2, "encoded frames reached VideoSender");
-        assert!(sender.queue_state(Instant::now()).0 > 0, "RTP packets queued");
-        assert!(local_seen.load(Ordering::Relaxed) >= 1, "local stream tile got pictures");
+        assert!(
+            sender.queue_state(Instant::now()).0 > 0,
+            "RTP packets queued"
+        );
+        assert!(
+            local_seen.load(Ordering::Relaxed) >= 1,
+            "local stream tile got pictures"
+        );
         let thumb = capture.preview().expect("preview thumbnail available");
-        assert!(jpeg_thumbnail(&thumb).is_some(), "thumbnail encodes to JPEG");
+        assert!(
+            jpeg_thumbnail(&thumb).is_some(),
+            "thumbnail encodes to JPEG"
+        );
         assert!(capture.end_reason().is_none());
-        assert!(capture.stop_for_replacement(), "stop released device thread");
+        assert!(
+            capture.stop_for_replacement(),
+            "stop released device thread"
+        );
 
         // Mid-stream unplug ends cleanly with DEVICE_CAPTURE_UNPLUGGED.
         let (unplug_tx, _unplug_rx) = mpsc::channel::<EncodedFrame>(FRAME_QUEUE);
@@ -5494,7 +5604,10 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        assert_eq!(reason, Some(DisconnectReason::Failed(DEVICE_CAPTURE_UNPLUGGED)));
+        assert_eq!(
+            reason,
+            Some(DisconnectReason::Failed(DEVICE_CAPTURE_UNPLUGGED))
+        );
         assert!(ended_locally(reason.as_ref().unwrap()));
         assert!(unplug_capture.stop_for_replacement());
     }
@@ -5602,7 +5715,9 @@ mod tests {
             Duration::from_millis(5),
             || -> dc_media::Result<()> {
                 denied_attempts += 1;
-                Err(dc_media::Error::Unavailable(dc_media::camera::DENIED.into()))
+                Err(dc_media::Error::Unavailable(
+                    dc_media::camera::DENIED.into(),
+                ))
             },
         )
         .unwrap_err();
@@ -5619,9 +5734,21 @@ mod tests {
         };
 
         // Without a registered video sink, handoff drops cleanly and latches `no_sink` once.
-        assert!(!deliver_local_preview(&hub, 77, make_picture(), false, &trace));
+        assert!(!deliver_local_preview(
+            &hub,
+            77,
+            make_picture(),
+            false,
+            &trace
+        ));
         assert!(!trace.record_no_sink());
-        assert!(!deliver_local_preview(&hub, 77, make_picture(), false, &trace));
+        assert!(!deliver_local_preview(
+            &hub,
+            77,
+            make_picture(),
+            false,
+            &trace
+        ));
 
         // Once a UI sink attaches, frames deliver to the own stream tile and latch `delivered` once.
         let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -5635,9 +5762,21 @@ mod tests {
                 frame.colour.bt709,
             ));
         })));
-        assert!(deliver_local_preview(&hub, 77, make_picture(), true, &trace));
+        assert!(deliver_local_preview(
+            &hub,
+            77,
+            make_picture(),
+            true,
+            &trace
+        ));
         assert!(!trace.record_delivered());
-        assert!(deliver_local_preview(&hub, 77, make_picture(), false, &trace));
+        assert!(deliver_local_preview(
+            &hub,
+            77,
+            make_picture(),
+            false,
+            &trace
+        ));
 
         let frames = seen.lock().unwrap();
         assert_eq!(frames.len(), 2);

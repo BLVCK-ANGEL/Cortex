@@ -28,6 +28,7 @@ pub struct Prefs {
     input: Mutex<Option<String>>,
     output: Mutex<Option<String>>,
     input_gain: AtomicU32,
+    extended_input_gain: std::sync::atomic::AtomicBool,
     output_gain: AtomicU32,
     /// Bumped when a device changes, so the worker reopens its streams.
     pub(crate) generation: AtomicU64,
@@ -55,6 +56,7 @@ pub fn prefs() -> &'static Prefs {
         input: Mutex::new(None),
         output: Mutex::new(None),
         input_gain: AtomicU32::new(1.0f32.to_bits()),
+        extended_input_gain: std::sync::atomic::AtomicBool::new(false),
         output_gain: AtomicU32::new(1.0f32.to_bits()),
         generation: AtomicU64::new(0),
         input_generation: AtomicU64::new(0),
@@ -191,14 +193,26 @@ impl Prefs {
         self.recording.lock().ok().and_then(|slot| slot.clone())
     }
     pub fn input_gain(&self) -> f32 {
-        f32::from_bits(self.input_gain.load(Ordering::Relaxed))
+        f32::from_bits(self.input_gain.load(Ordering::Relaxed)).min(self.input_gain_limit())
     }
     pub fn output_gain(&self) -> f32 {
         f32::from_bits(self.output_gain.load(Ordering::Relaxed))
     }
+    pub fn input_gain_limit(&self) -> f32 {
+        if self.extended_input_gain.load(Ordering::Relaxed) {
+            2.0
+        } else {
+            1.0
+        }
+    }
+
+    pub fn set_extended_input_gain(&self, enabled: bool) {
+        self.extended_input_gain.store(enabled, Ordering::Relaxed);
+    }
+
     pub fn set_input_gain(&self, gain: f32) {
         self.input_gain
-            .store(gain.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+            .store(gain.clamp(0.0, 2.0).to_bits(), Ordering::Relaxed);
     }
     pub fn set_output_gain(&self, gain: f32) {
         self.output_gain
@@ -1951,7 +1965,8 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let failed = Arc::new(AtomicBool::new(false));
         let finished = Arc::new(AtomicBool::new(false));
-        let cap = DeviceAudioCapture::from_test_flags(stop.clone(), failed.clone(), finished.clone());
+        let cap =
+            DeviceAudioCapture::from_test_flags(stop.clone(), failed.clone(), finished.clone());
         assert!(!cap.failed());
 
         // Worker exiting without stop is reported as failed.

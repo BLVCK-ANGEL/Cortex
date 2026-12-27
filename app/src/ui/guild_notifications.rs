@@ -24,6 +24,36 @@ impl Root {
         cx.notify();
     }
 
+    pub(super) fn apply_folder_notification(
+        &mut self,
+        folder: u64,
+        field: &'static str,
+        value: Value,
+    ) {
+        let Some(folder) = self.stores.folders.folder(folder) else {
+            return;
+        };
+        let mut guilds = serde_json::Map::new();
+        for guild in folder.guilds.clone() {
+            if self.stores.guild(guild).is_none() {
+                continue;
+            }
+            let settings = self
+                .stores
+                .guild_settings
+                .guilds
+                .entry(guild)
+                .or_insert_with(|| dc_state::guild_settings::GuildSettings::from_value(&json!({})));
+            settings.apply(field, &value);
+            guilds.insert(guild.to_string(), json!({field: value}));
+        }
+        if !guilds.is_empty() {
+            let _ = self.requests.send(Request::GuildSettings {
+                body: json!({"guilds": guilds}),
+            });
+        }
+    }
+
     /// One field of the guild's settings, changed here at once and sent to the server.
     pub(super) fn patch_guild_setting(&mut self, guild: Id, field: &'static str, value: Value) {
         if let Some(settings) = self.stores.guild_settings.guilds.get_mut(&guild) {

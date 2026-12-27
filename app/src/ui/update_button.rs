@@ -20,6 +20,21 @@ use gpui::{
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+/// Reserved notification target for opening the app's Updates settings.
+pub(super) const UPDATE_NOTICE_CHANNEL: u64 = u64::MAX;
+const NOTIFIED_VERSIONS_KEY: &str = "update.notified_versions";
+
+fn remember_update_notice(notified: &mut Vec<String>, version: &str) -> bool {
+    const MAX_REMEMBERED: usize = 24;
+    if notified.iter().any(|previous| previous == version) {
+        return false;
+    }
+    notified.push(version.to_owned());
+    let overflow = notified.len().saturating_sub(MAX_REMEMBERED);
+    notified.drain(..overflow);
+    true
+}
+
 /// Whether the "Briefly leave voice?" question is up.
 static CONFIRMING: AtomicBool = AtomicBool::new(false);
 /// Prevents spawning two setup processes if the user clicks "Update Ready!" repeatedly while waiting for handover.
@@ -57,6 +72,32 @@ fn bounce(progress: f32) -> f32 {
 }
 
 impl Root {
+    pub(super) fn notify_new_update(&mut self, cx: &mut Context<Self>) {
+        let Some(version) = updater::status().offered_version else {
+            return;
+        };
+        let version = version.to_string();
+        let mut notified: Vec<String> = crate::storage::get(NOTIFIED_VERSIONS_KEY)
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default();
+        if !remember_update_notice(&mut notified, &version) {
+            return;
+        }
+        crate::storage::set(NOTIFIED_VERSIONS_KEY, serde_json::json!(notified));
+
+        let title = format!("Cortex {version} is available");
+        if self.notification_focused {
+            self.put_top_success_toast(format!("{title}. See Settings → Cortex."), cx);
+        } else {
+            self.notification_runtime.show(crate::notifications::Notice {
+                channel: UPDATE_NOTICE_CHANNEL,
+                message: 0,
+                title,
+                body: "Open Cortex Updates for details.".to_owned(),
+            });
+        }
+    }
+
     pub(super) fn update_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (tip, live) = presentation(&updater::state())?;
         let icon = svg()
@@ -247,5 +288,19 @@ mod tests {
         assert!((bounce(0.5) - 0.).abs() < 1e-4);
         assert!((bounce(1.) - -2.).abs() < 1e-4);
         assert!((bounce(0.25) - bounce(0.75)).abs() < 1e-4);
+    }
+}
+
+#[cfg(test)]
+mod update_notice_tests {
+    use super::remember_update_notice;
+
+    #[test]
+    fn only_one_popup_for_the_same_version() {
+        let mut shown = vec![];
+        assert!(remember_update_notice(&mut shown, "0.7.1"));
+        assert!(!remember_update_notice(&mut shown, "0.7.1"));
+        assert!(remember_update_notice(&mut shown, "0.7.2"));
+        assert!(!remember_update_notice(&mut shown, "0.7.1"));
     }
 }

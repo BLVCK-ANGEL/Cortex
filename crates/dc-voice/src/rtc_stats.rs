@@ -59,12 +59,14 @@ pub struct RtcStatsSnapshot {
 }
 
 impl RtcStatsSnapshot {
-    /// Returns a copy with personal network fields (`local_address`) cleared for Streamer Mode display.
+    /// Returns a copy with socket addresses cleared for Streamer Mode display.
     pub fn redacted_for_streamer(&self) -> Self {
         let mut copy = self.clone();
         copy.transport.local_address = None;
+        copy.transport.relay_address = None;
         for stream in &mut copy.streams {
             stream.transport.local_address = None;
+            stream.transport.relay_address = None;
         }
         copy
     }
@@ -76,6 +78,8 @@ pub struct TransportStats {
     pub hostname: Option<String>,
     /// Local UDP socket address; mark sensitive so UI hides it when Streamer Mode (`hidePersonalInformation`) is on.
     pub local_address: Option<String>,
+    /// The negotiated remote UDP address, removed from streamer-safe snapshots.
+    pub relay_address: Option<String>,
     pub media_session_id: Option<String>,
     pub ping_ms: Option<u64>,
     pub available_outgoing_bitrate: u32,
@@ -343,6 +347,7 @@ mod tests {
             transport: TransportStats {
                 hostname: Some("ams01.discord.media".into()),
                 local_address: Some("192.168.1.42:55000".into()),
+                relay_address: Some("192.0.2.8:50000".into()),
                 ping_ms: Some(24),
                 ..TransportStats::default()
             },
@@ -364,6 +369,7 @@ mod tests {
             Some("ams01.discord.media")
         );
         assert_eq!(safe.transport.local_address, None);
+        assert_eq!(safe.transport.relay_address, None);
         assert_eq!(safe.transport.ping_ms, Some(24));
         assert_eq!(safe.streams[0].transport.local_address, None);
     }

@@ -380,7 +380,10 @@ fn filter_plugins(
             StatusFilter::Enabled => state.enabled(def.id),
             StatusFilter::Disabled => !state.enabled(def.id),
             StatusFilter::New => is_new(def.id),
-            StatusFilter::Ported => matches!(def.origin, Origin::Equicord | Origin::Vencord),
+            StatusFilter::Ported => matches!(
+                def.origin,
+                Origin::Equicord | Origin::Vencord | Origin::Illegalcord
+            ),
             StatusFilter::Native => matches!(def.origin, Origin::Gravecord),
         })
         .filter(|def| {
@@ -465,6 +468,12 @@ fn import_file(path: &std::path::Path) -> Result<Report, String> {
 
 /// Data flows documented in the privacy notice. Missing entries make no privacy claim.
 fn plugin_data_sharing(id: &str) -> Option<&'static str> {
+    if id == "CustomDNS" {
+        return Some("Network use: sends Discord hostname queries to your selected DNS provider.");
+    }
+    if id == "IllegalcordDynamicIsland" {
+        return Some("Network use: Spotify controls use Cortex's existing Spotify connection.");
+    }
     if id == "FakeNitro" {
         return Some(
             "Network use: Discord and its media CDN. Emoji and sticker links are included in the messages you send.",
@@ -1561,18 +1570,15 @@ impl Root {
                             }),
                     )
                     // Vencord's plugin modal names the original's authors; here they follow its source.
-                    .when(
-                        matches!(def.origin, Origin::Equicord | Origin::Vencord),
-                        |column| {
-                            column.child(
-                                div()
-                                    .text_size(px(12.))
-                                    .line_height(px(16.))
-                                    .text_color(color("--text-muted"))
-                                    .child(format!("By {}", def.authors.join(", "))),
-                            )
-                        },
-                    ),
+                    .when(!def.authors.is_empty(), |column| {
+                        column.child(
+                            div()
+                                .text_size(px(12.))
+                                .line_height(px(16.))
+                                .text_color(color("--text-muted"))
+                                .child(format!("By {}", def.authors.join(", "))),
+                        )
+                    }),
             )
             .child(favorite)
             .children(fold)
@@ -2485,6 +2491,9 @@ impl Root {
 
 /// A setting is listed unless the original hides it while a switch of its plugin is off.
 fn shown(def: &Def, setting: &plugins::Setting, state: &plugins::State) -> bool {
+    if def.id == "CustomDNS" && setting.key == "customDohUrl" {
+        return state.value(def.id, "provider").as_str() == Some("custom");
+    }
     plugins::SHOWN_WHEN
         .iter()
         .find(|(id, key, _)| *id == def.id && *key == setting.key)
@@ -2680,11 +2689,10 @@ mod tests {
 
         let ported = filter_plugins(&state, "", StatusFilter::Ported, &[], |_| false);
         assert!(!ported.is_empty());
-        assert!(
-            ported
-                .iter()
-                .all(|d| matches!(d.origin, Origin::Equicord | Origin::Vencord))
-        );
+        assert!(ported.iter().all(|d| matches!(
+            d.origin,
+            Origin::Equicord | Origin::Vencord | Origin::Illegalcord
+        )));
 
         let multi_privacy = filter_plugins(
             &state,

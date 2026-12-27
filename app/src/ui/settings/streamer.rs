@@ -68,7 +68,8 @@ impl Root {
     }
 
     pub(in crate::ui) fn streamer_hides_personal(&self) -> bool {
-        self.streamer_option("streamer_mode_hide_personal_information")
+        self.stream_proof_active()
+            || self.streamer_option("streamer_mode_hide_personal_information")
     }
 
     /// A profile's username line as DiscordTag (module 297413) draws it with `forceUsername`: under Streamer Mode's
@@ -122,7 +123,11 @@ impl Root {
     }
 
     pub(in crate::ui) fn streamer_hides_invites(&self) -> bool {
-        self.streamer_option("streamer_mode_hide_invite_links")
+        self.stream_proof_active() || self.streamer_option("streamer_mode_hide_invite_links")
+    }
+
+    fn stream_proof_active(&self) -> bool {
+        crate::plugin_on!("StreamProofEnhanched") && self.video.sending_stream_key().is_some()
     }
 
     /// One scan of the running processes: the count dispatches `RUNNING_STREAMER_TOOLS_CHANGE` when it changed.

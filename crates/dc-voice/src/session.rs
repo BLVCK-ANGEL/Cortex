@@ -952,7 +952,8 @@ impl ReceiveDropDiag {
     fn record_decrypt_failure(&mut self, reason: DecryptFailure) {
         match reason {
             DecryptFailure::NoDecryptor => {
-                self.counts.decrypt_no_decryptor = self.counts.decrypt_no_decryptor.saturating_add(1);
+                self.counts.decrypt_no_decryptor =
+                    self.counts.decrypt_no_decryptor.saturating_add(1);
             }
             DecryptFailure::UnencryptedFrame => {
                 self.counts.decrypt_unencrypted = self.counts.decrypt_unencrypted.saturating_add(1);
@@ -2257,6 +2258,9 @@ pub(crate) async fn run(
                             hostname: Some(diag_host.clone()),
                             local_address,
                             media_session_id: media_session_id.clone(),
+                            relay_address: udp.as_ref()
+                                .and_then(|socket| socket.peer_addr().ok())
+                                .map(|address| address.to_string()),
                             ping_ms,
                             available_outgoing_bitrate: avail_bitrate,
                             outbound_bitrate_estimate: avail_bitrate,
@@ -3454,13 +3458,7 @@ mod tests {
 
             now += Duration::from_millis(20);
             assert!(
-                !update_negotiation_state(
-                    &dave,
-                    true,
-                    false,
-                    &mut ready_announced,
-                    &mut deadline,
-                ),
+                !update_negotiation_state(&dave, true, false, &mut ready_announced, &mut deadline,),
                 "already-announced privacy code must not re-emit"
             );
 
@@ -3585,8 +3583,7 @@ mod tests {
         let mut enc = Encoder::new(48_000, Channels::Mono, Application::Voip).unwrap();
         let pkts: Vec<Vec<u8>> = (0..6)
             .map(|k| {
-                let pcm: Frame =
-                    std::array::from_fn(|i| ((k * 960 + i) as f32 * 0.05).sin() * 0.4);
+                let pcm: Frame = std::array::from_fn(|i| ((k * 960 + i) as f32 * 0.05).sin() * 0.4);
                 let mut out = [0u8; 1275];
                 let len = enc.encode_float(&pcm, &mut out).unwrap();
                 out[..len].to_vec()
@@ -3614,7 +3611,10 @@ mod tests {
                 rms_10 = rms_10.max(rms(&half));
             }
         }
-        assert!(rms_10 > 0.01 && rms_10 < 0.15, "user 10 volume 0.25 rms={rms_10}");
+        assert!(
+            rms_10 > 0.01 && rms_10 < 0.15,
+            "user 10 volume 0.25 rms={rms_10}"
+        );
 
         // Flush user 10's buffered audio then test user 20 at unity volume.
         assert!(playout.clear_for(gen2));
@@ -3799,7 +3799,9 @@ mod tests {
 
     fn test_h264_delta(timestamp: u32) -> EncodedFrame {
         EncodedFrame {
-            data: vec![0, 0, 0, 1, 0x41, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x11, 0x22, 0x33, 0x44, 0x55],
+            data: vec![
+                0, 0, 0, 1, 0x41, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x11, 0x22, 0x33, 0x44, 0x55,
+            ],
             keyframe: false,
             timestamp,
             codec: dc_media::VideoCodec::H264,
@@ -3858,7 +3860,10 @@ mod tests {
             )
             .unwrap();
             assert!(prep.send_ready);
-            assert!(!prep.force_keyframe, "prepare before switch must not force a premature keyframe");
+            assert!(
+                !prep.force_keyframe,
+                "prepare before switch must not force a premature keyframe"
+            );
             assert!(deadline.is_some());
 
             let exec = apply_call_execute_transition(
@@ -3874,7 +3879,10 @@ mod tests {
                 &mut media,
             )
             .unwrap();
-            assert!(!exec.force_keyframe, "switch while MLS unready must not force a premature keyframe");
+            assert!(
+                !exec.force_keyframe,
+                "switch while MLS unready must not force a premature keyframe"
+            );
             assert!(!secure && !was_secure);
             assert_eq!(dave.protocol(), 1, "call Sequence A must set protocol to 1");
             assert!(!dave.media_ready() && !dave.media_secure());
@@ -3994,7 +4002,10 @@ mod tests {
             assert_eq!(dave.protocol(), 1, "call Sequence C must set protocol to 1");
             assert!(!dave.unencrypted());
             assert!(!dave.media_ready() && !dave.media_secure());
-            assert!(deadline.is_some(), "call Sequence C must arm recovery deadline");
+            assert!(
+                deadline.is_some(),
+                "call Sequence C must arm recovery deadline"
+            );
             update_negotiation_state(&dave, true, false, &mut ready_announced, &mut deadline);
             assert!(deadline.is_some());
         }
@@ -4046,7 +4057,10 @@ mod tests {
             assert_eq!(dave.protocol(), 1, "call Sequence D must set protocol to 1");
             assert!(!dave.unencrypted());
             assert!(dave.transitioning() && !dave.media_secure());
-            assert!(deadline.is_some(), "call Sequence D must keep deadline until 6 executes");
+            assert!(
+                deadline.is_some(),
+                "call Sequence D must keep deadline until 6 executes"
+            );
         }
     }
 
@@ -4150,12 +4164,31 @@ mod tests {
         .unwrap();
         assert_eq!(dave.protocol(), 1);
         assert!(effect.force_keyframe, "switch must force a fresh keyframe");
-        assert!(effect.send_pli, "switch must request inbound keyframes immediately");
-        assert!(!camera_sent_keyframe, "next camera picture must be a keyframe");
-        assert!(camera_frames.try_recv().is_err(), "stale pre-switch camera frames must be drained");
-        assert!(capture.try_recv().is_err(), "queued pre-switch microphone frames must be drained");
-        assert_eq!(decoders.active_slots(), 0, "switch must drop inbound camera decoders");
-        assert_eq!(receive::hand_over(&mut receivers, &mut decoders, &mut dave, now), 0);
+        assert!(
+            effect.send_pli,
+            "switch must request inbound keyframes immediately"
+        );
+        assert!(
+            !camera_sent_keyframe,
+            "next camera picture must be a keyframe"
+        );
+        assert!(
+            camera_frames.try_recv().is_err(),
+            "stale pre-switch camera frames must be drained"
+        );
+        assert!(
+            capture.try_recv().is_err(),
+            "queued pre-switch microphone frames must be drained"
+        );
+        assert_eq!(
+            decoders.active_slots(),
+            0,
+            "switch must drop inbound camera decoders"
+        );
+        assert_eq!(
+            receive::hand_over(&mut receivers, &mut decoders, &mut dave, now),
+            0
+        );
         assert_eq!(
             receivers.tally().dave_failures,
             0,
@@ -4184,7 +4217,10 @@ mod tests {
         assert!(!stage_switch.finish(&dave, &mut second_media));
 
         let sender = video_sender.as_mut().unwrap();
-        assert!(sender.idle(), "waiting unencrypted pacer packets must be thrown away");
+        assert!(
+            sender.idle(),
+            "waiting unencrypted pacer packets must be thrown away"
+        );
 
         let packets_before = sender.stats_snapshot().packets_sent;
         let after = now + Duration::from_secs(1);
@@ -4227,12 +4263,9 @@ mod tests {
         let session_gen = playout.begin_session();
         assert_eq!(playout.announce_for(session_gen, 1, 1001), Ok(true));
 
-        let mut enc = opus2::Encoder::new(
-            48_000,
-            opus2::Channels::Stereo,
-            opus2::Application::Audio,
-        )
-        .unwrap();
+        let mut enc =
+            opus2::Encoder::new(48_000, opus2::Channels::Stereo, opus2::Application::Audio)
+                .unwrap();
         let mut opus_out = vec![0u8; 4000];
         let mut tone = [0.0f32; 960 * 2];
         for i in 0..960 {
@@ -4320,8 +4353,14 @@ mod tests {
         let bob_pkg = bob.key_package().unwrap();
         let (commit1, welcome1) = server.add(&mut alice, &bob_pkg);
         let id1 = 1u16.to_be_bytes();
-        assert_eq!(bob.group_changed(30, &[&id1[..], &welcome1].concat()), Ok(Some(1)));
-        assert_eq!(alice.group_changed(29, &[&id1[..], &commit1].concat()), Ok(Some(1)));
+        assert_eq!(
+            bob.group_changed(30, &[&id1[..], &welcome1].concat()),
+            Ok(Some(1))
+        );
+        assert_eq!(
+            alice.group_changed(29, &[&id1[..], &commit1].concat()),
+            Ok(Some(1))
+        );
         alice.execute(1).unwrap();
         bob.execute(1).unwrap();
         assert_eq!(alice.protocol(), 1);
@@ -4331,7 +4370,10 @@ mod tests {
         let session_gen = playout.begin_session();
         let mut stage_switch = CallStageSwitch::default();
         let mut sender = VideoSender::new(100, 101, 150_000, 500_000, 2_500_000);
-        assert_eq!(sender.offer(&test_h264_keyframe(12_000), &mut alice, now), Ok(true));
+        assert_eq!(
+            sender.offer(&test_h264_keyframe(12_000), &mut alice, now),
+            Ok(true)
+        );
         let mut video_sender = Some(sender);
         let (cam_tx, mut camera_frames) = mpsc::channel(4);
         cam_tx.try_send(test_h264_delta(93_000)).unwrap();
@@ -4365,7 +4407,10 @@ mod tests {
                     alice.ready = true;
                 }
                 let mut joiner = Dave::new(user, 9).unwrap();
-                joiner.session.set_external_sender(&server.external).unwrap();
+                joiner
+                    .session
+                    .set_external_sender(&server.external)
+                    .unwrap();
                 let pkg = joiner.key_package().unwrap();
                 server.add(&mut alice, &pkg).0
             } else {
@@ -4408,7 +4453,10 @@ mod tests {
                 forced_keyframes += 1;
             } else {
                 assert_eq!(
-                    video_sender.as_mut().unwrap().offer(&delta, &mut alice, now),
+                    video_sender
+                        .as_mut()
+                        .unwrap()
+                        .offer(&delta, &mut alice, now),
                     Ok(true)
                 );
             }
@@ -4445,10 +4493,19 @@ mod tests {
                 }
             }
         }
-        assert_eq!(forced_keyframes, 0, "normal v1 call matches d75e1891: 0 forced keyframes");
-        assert_eq!(dropped_pictures, 0, "normal v1 call matches d75e1891: 0 dropped pictures");
+        assert_eq!(
+            forced_keyframes, 0,
+            "normal v1 call matches d75e1891: 0 forced keyframes"
+        );
+        assert_eq!(
+            dropped_pictures, 0,
+            "normal v1 call matches d75e1891: 0 dropped pictures"
+        );
         assert!(camera_sent_keyframe);
-        assert!(camera_frames.try_recv().is_ok(), "normal v1 call must not drain camera_frames");
+        assert!(
+            camera_frames.try_recv().is_ok(),
+            "normal v1 call must not drain camera_frames"
+        );
     }
 
     #[test]
@@ -4492,7 +4549,10 @@ mod tests {
             was_secure: &mut was_secure,
             transport_ready: true,
         };
-        assert!(apply_call_prepare_epoch(&mut stage_switch, &mut dave, &mut deadline, now, &mut media).unwrap());
+        assert!(
+            apply_call_prepare_epoch(&mut stage_switch, &mut dave, &mut deadline, now, &mut media)
+                .unwrap()
+        );
         assert_eq!(dave.protocol(), 1);
         assert!(!dave.media_ready() && !dave.media_secure());
 

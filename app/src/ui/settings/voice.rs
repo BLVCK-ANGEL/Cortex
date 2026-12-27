@@ -2266,7 +2266,9 @@ impl Root {
         }
         let prefs = dc_voice::prefs();
         match key {
-            INPUT_VOLUME => volume_to_slider(prefs.input_gain() * 100.) / 100.,
+            INPUT_VOLUME => {
+                volume_to_slider(prefs.input_gain() * 100.) / (prefs.input_gain_limit() * 100.)
+            }
             OUTPUT_VOLUME => volume_to_slider(prefs.output_gain() * 100.) / 200.,
             RELEASE_DELAY => self.voice.stored.delay / 2000.,
             SOUNDBOARD_VOLUME => volume_to_slider(soundboard_volume()) / 100.,
@@ -2283,7 +2285,10 @@ impl Root {
     /// The bubble over a slider's grabber.
     fn slider_bubble(&self, key: &'static str, fraction: f32) -> String {
         match key {
-            INPUT_VOLUME => format!("{}%", to_fixed(fraction * 100., 0)),
+            INPUT_VOLUME => format!(
+                "{}%",
+                to_fixed(fraction * dc_voice::prefs().input_gain_limit() * 100., 0)
+            ),
             OUTPUT_VOLUME => format!("{}%", to_fixed((fraction * 200.).round(), 0)),
             RELEASE_DELAY => delay_bubble((fraction * 2000.).round()),
             SOUNDBOARD_VOLUME | SOUNDMOJI_VOLUME => volume_bubble(fraction),
@@ -3286,9 +3291,10 @@ fn follows_drag(key: &str) -> bool {
 /// What a volume slider writes at a position.
 fn store_slider_volume(key: &str, fraction: f32) {
     match key {
-        INPUT_VOLUME => {
-            audio_menu::store_gain(Side::Input, slider_to_volume(fraction * 100.) / 100.)
-        }
+        INPUT_VOLUME => audio_menu::store_gain(
+            Side::Input,
+            slider_to_volume(fraction * dc_voice::prefs().input_gain_limit() * 100.) / 100.,
+        ),
         OUTPUT_VOLUME => {
             audio_menu::store_gain(Side::Output, slider_to_volume(fraction * 200.) / 100.)
         }
@@ -3821,7 +3827,10 @@ mod tests {
                 .output()
                 .unwrap();
             let text = String::from_utf8_lossy(&output.stdout);
-            assert!(output.status.success() && text.contains("1 passed"), "{text}");
+            assert!(
+                output.status.success() && text.contains("1 passed"),
+                "{text}"
+            );
             return;
         }
         let key = dc_intl::keys_of("Voice Isolation").next().unwrap();
