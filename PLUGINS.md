@@ -2,6 +2,26 @@
 
 # PLUGINS.md
 
+## Cortex native plugin ports
+
+Enable these features in **Settings → Cortex → Plugins**.
+
+| Feature | Where to use it |
+|---|---|
+| IllegalcordDynamicIsland | Main window. Shows Spotify controls when playback state is available, call controls when connected, the current share timer and stop button, and a short alert when a voice participant starts sharing. |
+| BetterTimeMention | Click the timestamp button beside chat. Enter a duration such as 30m or 2 hours, a time such as UTC 18:30 or 0300 GMT+2, or an ISO 8601 date with an offset. |
+| ScreenShareAlert | Join voice to receive desktop notifications when another participant starts sharing. |
+| FolderNotificationSettings | Right-click a server folder to apply notification levels or mute settings to its servers. |
+| VoiceServerInfo | Open RTC Debug → Transport to see the negotiated UDP relay alongside the existing transport diagnostics. Streamer Mode hides the relay address. |
+| AntiUser | Enter user IDs in the plugin settings. Optionally specify a joinable fallback voice channel in the same server. |
+| BetterMicrophone | Open Voice & Video to use the extended input volume slider. |
+| CustomDNS | Choose Cloudflare or Google in the plugin settings and restart Cortex. The selection applies to the supported Discord hostname lookups, with the existing system resolver as fallback. |
+| ServerCloner | Right-click a server you can manage and choose Clone via Server Template. Generate or sync a template if needed, then confirm creation in the template preview. |
+| StreamProofEnhanched | Cortex masks personal information and invite links while its own screen share is active. |
+
+Cortex already stores plugin favorites and puts them at the top of the plugin list. Use the star on a plugin card.
+
+
 Built-in equivalents of Vencord and Equicord plugins.
 Framework: `app/src/plugins.rs` (registry, state, Backup & Restore) and the Gravecord settings
 group (`app/src/ui/settings/mods.rs`). Written by
